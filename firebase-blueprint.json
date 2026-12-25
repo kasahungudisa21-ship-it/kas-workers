@@ -1,0 +1,644 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized administrator document granting full Kas Market Admin access.",
+      "type": "object",
+      "properties": {
+        "adminId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Verified administrator email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin entry was created."
+        }
+      },
+      "required": ["adminId", "email", "createdAt"]
+    },
+    "OfficeStaff": {
+      "title": "OfficeStaff",
+      "description": "Authorized office coordinator granted access to the Office Operations Dashboard.",
+      "type": "object",
+      "properties": {
+        "staffId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["staffId", "displayName", "email", "grantedBy", "createdAt"]
+    },
+    "OfficeNotice": {
+      "title": "OfficeNotice",
+      "description": "Short operational directive posted by office staff to all workers or a specific department.",
+      "type": "object",
+      "properties": {
+        "noticeId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "department": {
+          "type": "string",
+          "enum": [
+            "all",
+            "house_rental",
+            "delivery",
+            "product_sales",
+            "apartment",
+            "condominium",
+            "land",
+            "car_sales",
+            "car_rental"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "noticeId",
+        "department",
+        "title",
+        "message",
+        "authorName",
+        "createdBy",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkerRegistration": {
+      "title": "WorkerRegistration",
+      "description": "Worker profile registration submitted by Admin or Office Staff. Only Admin can approve.",
+      "type": "object",
+      "properties": {
+        "registrationId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "roleLabel": {
+          "type": "string",
+          "enum": [
+            "house_rental",
+            "delivery",
+            "product_sales",
+            "apartment",
+            "condominium",
+            "land",
+            "car_sales",
+            "car_rental",
+            "packer",
+            "warehouse",
+            "driver",
+            "assistant"
+          ]
+        },
+        "zone": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "submittedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submittedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "approvedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "registrationId",
+        "displayName",
+        "email",
+        "phone",
+        "roleLabel",
+        "zone",
+        "approvalStatus",
+        "adminNote",
+        "submittedBy",
+        "submittedByName",
+        "approvedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Worker": {
+      "title": "Worker",
+      "description": "Kas Market worker profile and real-time online/offline availability status.",
+      "type": "object",
+      "properties": {
+        "workerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the worker."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Full name shown to the worker and admin."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Worker Google account email (PII)."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Worker contact phone number (PII)."
+        },
+        "roleLabel": {
+          "type": "string",
+          "enum": [
+            "house_rental",
+            "delivery",
+            "product_sales",
+            "apartment",
+            "condominium",
+            "land",
+            "car_sales",
+            "car_rental",
+            "packer",
+            "warehouse",
+            "driver",
+            "assistant"
+          ],
+          "description": "Operational department or role of the worker."
+        },
+        "zone": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Primary work area or city zone."
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Current real-time availability status."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional Google profile photo URL."
+        },
+        "registrationId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID of the Admin-approved WorkerRegistration record."
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "suspended"],
+          "description": "Admin approval gate controlling worker access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when worker profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest profile edit."
+        },
+        "lastStatusChangeAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest Online/Offline toggle."
+        }
+      },
+      "required": [
+        "workerId",
+        "displayName",
+        "email",
+        "phone",
+        "roleLabel",
+        "zone",
+        "isOnline",
+        "photoURL",
+        "createdAt",
+        "updatedAt",
+        "lastStatusChangeAt"
+      ]
+    },
+    "Job": {
+      "title": "Job",
+      "description": "Job assigned by Kas Market Admin to a specific worker.",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "house_rental",
+            "delivery",
+            "product_sales",
+            "apartment",
+            "condominium",
+            "land",
+            "car_sales",
+            "car_rental",
+            "pickup",
+            "packing",
+            "loading",
+            "other"
+          ]
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "payoutEtb": {
+          "type": "number",
+          "description": "Agreed payment in Ethiopian Birr (0 to 1,000,000)."
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["assigned", "in_progress", "completed", "cancelled"]
+        },
+        "workerNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Admin approval status for Office-submitted jobs."
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "jobId",
+        "workerId",
+        "workerName",
+        "title",
+        "description",
+        "category",
+        "location",
+        "payoutEtb",
+        "dueDate",
+        "status",
+        "workerNote",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkLog": {
+      "title": "WorkLog",
+      "description": "Work record submitted by a worker for admin review and payout approval.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "jobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "house_rental",
+            "delivery",
+            "product_sales",
+            "apartment",
+            "condominium",
+            "land",
+            "car_sales",
+            "car_rental",
+            "pickup",
+            "packing",
+            "loading",
+            "other"
+          ]
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Number of units, deliveries, or tasks completed (1 to 10,000)."
+        },
+        "hoursWorked": {
+          "type": "number",
+          "description": "Hours spent on this work log (0 to 24)."
+        },
+        "requestedAmountEtb": {
+          "type": "number",
+          "description": "Expected compensation in ETB (0 to 500,000)."
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "workDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "details": {
+          "type": "object",
+          "description": "Optional department-specific work log fields (max 8 entries)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "logId",
+        "workerId",
+        "workerName",
+        "jobId",
+        "title",
+        "category",
+        "quantity",
+        "hoursWorked",
+        "requestedAmountEtb",
+        "location",
+        "notes",
+        "workDate",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment disbursement recorded by Kas Market Admin for a worker.",
+      "type": "object",
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amountEtb": {
+          "type": "number",
+          "description": "Paid amount in Ethiopian Birr (> 0 to 5,000,000)."
+        },
+        "method": {
+          "type": "string",
+          "enum": ["telebirr", "cbe_birr", "bank_transfer", "cash"]
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "periodLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["paid", "processing"]
+        },
+        "recordedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "paymentId",
+        "workerId",
+        "workerName",
+        "amountEtb",
+        "method",
+        "reference",
+        "periodLabel",
+        "note",
+        "status",
+        "recordedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Trusted administrator lookup documents."
+    },
+    "/officeStaff/{staffId}": {
+      "schema": { "$ref": "#/entities/OfficeStaff" },
+      "description": "Office coordinators authorized by Admin to manage all 8 departments."
+    },
+    "/officeNotices/{noticeId}": {
+      "schema": { "$ref": "#/entities/OfficeNotice" },
+      "description": "Operational bulletins sent from office desk to field workers."
+    },
+    "/workerRegistrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/WorkerRegistration" },
+      "description": "Worker profile registrations submitted by Office Staff or Admin, approved exclusively by Admin."
+    },
+    "/workers/{workerId}": {
+      "schema": { "$ref": "#/entities/Worker" },
+      "description": "Worker profiles (PII isolated to owner/admin) and real-time online/offline status."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/Job" },
+      "description": "Jobs assigned to workers by Kas Market Admin."
+    },
+    "/workLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WorkLog" },
+      "description": "Worker-submitted work logs awaiting or having completed admin review."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Worker payout history managed exclusively by Kas Market Admin."
+    }
+  }
+}

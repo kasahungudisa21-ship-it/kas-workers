@@ -1,0 +1,6 @@
+{
+  "name": "Kas Workers",
+  "description": "Online/offline availability, assigned jobs, work logging, and payment history for Kas Market workers, synced in real time with Kas Market Admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
