@@ -53,27 +53,6 @@ service cloud.firestore {
       return isAdmin() || isOfficeStaff();
     }
 
-    function isApprovedWorker() {
-      return isVerifiedUser() && (
-        isAdmin() ||
-        (
-          exists(/databases/$(database)/documents/workers/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.approvalStatus == 'approved'
-        )
-      );
-    }
-
-    function hasApprovedRegistration(regId, email, roleLabel, displayName, phone, zone) {
-      return isValidId(regId) &&
-        exists(/databases/$(database)/documents/workerRegistrations/$(regId)) &&
-        get(/databases/$(database)/documents/workerRegistrations/$(regId)).data.approvalStatus == 'approved' &&
-        get(/databases/$(database)/documents/workerRegistrations/$(regId)).data.email == email &&
-        get(/databases/$(database)/documents/workerRegistrations/$(regId)).data.roleLabel == roleLabel &&
-        get(/databases/$(database)/documents/workerRegistrations/$(regId)).data.displayName == displayName &&
-        get(/databases/$(database)/documents/workerRegistrations/$(regId)).data.phone == phone &&
-        get(/databases/$(database)/documents/workerRegistrations/$(regId)).data.zone == zone;
-    }
-
     // ------------------------------------------------------------------
     // Validation Blueprints (no resource/diff calls inside helpers)
     // ------------------------------------------------------------------
@@ -322,6 +301,24 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'settingId', 'parentAppName', 'kasMarketUrl',
+          'embedEnabled', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'settingId', 'parentAppName', 'kasMarketUrl',
+          'embedEnabled', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.settingId == 'kasMarket' &&
+        data.parentAppName is string && data.parentAppName.size() >= 1 && data.parentAppName.size() <= 60 &&
+        data.kasMarketUrl is string && data.kasMarketUrl.size() <= 300 &&
+        (data.kasMarketUrl == '' || data.kasMarketUrl.matches('^https?://.+')) &&
+        data.embedEnabled is bool &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
     // ------------------------------------------------------------------
     // /admins/{adminId}
     // ------------------------------------------------------------------
@@ -329,6 +326,20 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
       allow list: if false;
       allow create, update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /appSettings/{settingId} (Admin-managed parent Kas Market link)
+    // ------------------------------------------------------------------
+    match /appSettings/{settingId} {
+      allow get: if isOfficeOrAdmin() && settingId == 'kasMarket';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        settingId == 'kasMarket' &&
+        isValidAppSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && settingId == 'kasMarket';
     }
 
     // ------------------------------------------------------------------
@@ -354,14 +365,8 @@ service cloud.firestore {
     // Office Staff submits as 'pending'; ONLY Admin can approve/reject.
     // ------------------------------------------------------------------
     match /workerRegistrations/{registrationId} {
-      allow get: if isSignedIn() && isValidId(registrationId) && (
-        isOfficeOrAdmin() ||
-        (isVerifiedUser() && existing().email == request.auth.token.email)
-      );
-      allow list: if isSignedIn() && (
-        isOfficeOrAdmin() ||
-        (isVerifiedUser() && resource.data.email == request.auth.token.email)
-      );
+      allow get: if isValidId(registrationId) && isOfficeOrAdmin();
+      allow list: if isOfficeOrAdmin();
 
       allow create: if isVerifiedUser() &&
         isValidId(registrationId) &&
@@ -411,28 +416,8 @@ service cloud.firestore {
     // Office Staff drafts (active: false); ONLY Admin can publish (active: true).
     // ------------------------------------------------------------------
     match /officeNotices/{noticeId} {
-      allow get: if isSignedIn() && isValidId(noticeId) && (
-        isOfficeOrAdmin() ||
-        (
-          isApprovedWorker() &&
-          existing().active == true &&
-          (
-            existing().department == 'all' ||
-            existing().department == get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.roleLabel
-          )
-        )
-      );
-      allow list: if isSignedIn() && (
-        isOfficeOrAdmin() ||
-        (
-          isApprovedWorker() &&
-          resource.data.active == true &&
-          (
-            resource.data.department == 'all' ||
-            resource.data.department == get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.roleLabel
-          )
-        )
-      );
+      allow get: if isValidId(noticeId) && isOfficeOrAdmin();
+      allow list: if isOfficeOrAdmin();
 
       allow create: if isVerifiedUser() &&
         isValidId(noticeId) &&
@@ -472,52 +457,26 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // /workers/{workerId} (Admin-controlled profiles; NO worker self-registration/editing)
+    // /workers/{workerId} (Internal Admin & Office read; Admin-only write)
     // ------------------------------------------------------------------
     match /workers/{workerId} {
-      allow get: if isSignedIn() && isValidId(workerId) && (isOwner(workerId) || isOfficeOrAdmin());
-      allow list: if isSignedIn() && (isOfficeOrAdmin() || resource.data.workerId == request.auth.uid);
+      allow get: if isValidId(workerId) && isOfficeOrAdmin();
+      allow list: if isOfficeOrAdmin();
 
-      allow create: if isVerifiedUser() &&
+      allow create: if isAdmin() &&
         isValidId(workerId) &&
         isValidWorker(incoming()) &&
         incoming().workerId == workerId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        incoming().lastStatusChangeAt == request.time && (
-          isAdmin() ||
-          (
-            request.auth.uid == workerId &&
-            incoming().email == request.auth.token.email &&
-            incoming().approvalStatus == 'approved' &&
-            'registrationId' in incoming() &&
-            hasApprovedRegistration(
-              incoming().registrationId,
-              incoming().email,
-              incoming().roleLabel,
-              incoming().displayName,
-              incoming().phone,
-              incoming().zone
-            )
-          )
-        );
+        incoming().lastStatusChangeAt == request.time;
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isAdmin() &&
         isValidId(workerId) &&
         isValidWorker(incoming()) &&
         incoming().workerId == existing().workerId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
-          isAdmin() ||
-          (
-            isOwner(workerId) &&
-            existing().approvalStatus == 'approved' &&
-            incoming().lastStatusChangeAt == request.time &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'isOnline', 'lastStatusChangeAt', 'updatedAt'
-            ])
-          )
-        );
+        incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(workerId);
     }
@@ -527,16 +486,10 @@ service cloud.firestore {
     // Office Staff submits with approvalStatus: 'pending'; ONLY Admin approves.
     // ------------------------------------------------------------------
     match /jobs/{jobId} {
-      allow get: if isSignedIn() && isValidId(jobId) && (
-        isOfficeOrAdmin() ||
-        (isApprovedWorker() && existing().workerId == request.auth.uid && existing().approvalStatus == 'approved')
-      );
-      allow list: if isSignedIn() && (
-        isOfficeOrAdmin() ||
-        (isApprovedWorker() && resource.data.workerId == request.auth.uid && resource.data.approvalStatus == 'approved')
-      );
+      allow get: if isValidId(jobId) && isOfficeOrAdmin();
+      allow list: if isOfficeOrAdmin();
 
-      allow create: if isVerifiedUser() &&
+      allow create: if isOfficeOrAdmin() &&
         isValidId(jobId) &&
         isValidJob(incoming()) &&
         incoming().jobId == jobId &&
@@ -548,7 +501,7 @@ service cloud.firestore {
           (isOfficeStaff() && incoming().approvalStatus == 'pending')
         );
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isOfficeOrAdmin() &&
         isValidId(jobId) &&
         isValidJob(incoming()) &&
         incoming().jobId == existing().jobId &&
@@ -564,37 +517,6 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'category', 'location', 'payoutEtb', 'dueDate', 'updatedAt'
             ])
-          ) ||
-          (
-            isApprovedWorker() &&
-            existing().workerId == request.auth.uid &&
-            existing().approvalStatus == 'approved' &&
-            !(existing().status in ['completed', 'cancelled']) &&
-            incoming().status == 'in_progress' &&
-            existing().status == 'assigned' &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'workerNote', 'updatedAt'
-            ])
-          ) ||
-          (
-            isApprovedWorker() &&
-            existing().workerId == request.auth.uid &&
-            existing().approvalStatus == 'approved' &&
-            !(existing().status in ['completed', 'cancelled']) &&
-            incoming().status == 'completed' &&
-            incoming().completedAt == request.time &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'workerNote', 'completedAt', 'updatedAt'
-            ])
-          ) ||
-          (
-            isApprovedWorker() &&
-            existing().workerId == request.auth.uid &&
-            existing().approvalStatus == 'approved' &&
-            !(existing().status in ['completed', 'cancelled']) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'workerNote', 'updatedAt'
-            ])
           )
         );
 
@@ -606,22 +528,20 @@ service cloud.firestore {
     // Office Staff can add verification note; ONLY Admin approves/rejects.
     // ------------------------------------------------------------------
     match /workLogs/{logId} {
-      allow get: if isSignedIn() && isValidId(logId) && (isOfficeOrAdmin() || existing().workerId == request.auth.uid);
-      allow list: if isSignedIn() && (isOfficeOrAdmin() || resource.data.workerId == request.auth.uid);
+      allow get: if isValidId(logId) && isOfficeOrAdmin();
+      allow list: if isOfficeOrAdmin();
 
-      allow create: if isVerifiedUser() &&
+      allow create: if isOfficeOrAdmin() &&
         isValidId(logId) &&
         isValidWorkLog(incoming()) &&
         incoming().logId == logId &&
         incoming().status == 'pending' &&
         incoming().adminNote == '' &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time && (
-          (isApprovedWorker() && incoming().workerId == request.auth.uid) ||
-          (isOfficeOrAdmin() && exists(/databases/$(database)/documents/workers/$(incoming().workerId)))
-        );
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/workers/$(incoming().workerId));
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isOfficeOrAdmin() &&
         isValidId(logId) &&
         isValidWorkLog(incoming()) &&
         incoming().logId == existing().logId &&
@@ -635,24 +555,10 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'adminNote', 'updatedAt'
             ])
-          ) ||
-          (
-            isApprovedWorker() &&
-            existing().workerId == request.auth.uid &&
-            existing().status == 'pending' &&
-            incoming().status == 'pending' &&
-            incoming().adminNote == existing().adminNote &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'jobId', 'title', 'category', 'quantity', 'hoursWorked',
-              'requestedAmountEtb', 'location', 'notes', 'workDate', 'details', 'updatedAt'
-            ])
           )
         );
 
-      allow delete: if isVerifiedUser() && isValidId(logId) && (
-        isAdmin() ||
-        (isApprovedWorker() && existing().workerId == request.auth.uid && existing().status == 'pending')
-      );
+      allow delete: if isAdmin() && isValidId(logId);
     }
 
     // ------------------------------------------------------------------
@@ -660,8 +566,8 @@ service cloud.firestore {
     // Office Staff submits as 'processing'; ONLY Admin approves & marks 'paid'.
     // ------------------------------------------------------------------
     match /payments/{paymentId} {
-      allow get: if isSignedIn() && isValidId(paymentId) && (isOfficeOrAdmin() || existing().workerId == request.auth.uid);
-      allow list: if isSignedIn() && (isOfficeOrAdmin() || resource.data.workerId == request.auth.uid);
+      allow get: if isValidId(paymentId) && isOfficeOrAdmin();
+      allow list: if isOfficeOrAdmin();
 
       allow create: if isVerifiedUser() &&
         isValidId(paymentId) &&

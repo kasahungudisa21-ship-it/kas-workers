@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Building2,
   CheckCircle2,
   Edit3,
+  Search,
   Trash2,
   UserPlus,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -21,6 +24,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { Translations } from '../i18n';
+import { AdminOfficeStaffPanel } from './AdminOfficeStaffPanel';
+import { KasMarketIntegrationPanel } from './KasMarketIntegrationPanel';
 import {
   computeDepartmentKpis,
   DEPARTMENT_CONFIGS,
@@ -60,9 +65,17 @@ import {
 interface AdminViewProps {
   t: Translations;
   lang: AppLanguage;
+  initialSection?: AdminSubtab | null;
 }
 
-type AdminSubtab = 'approvals' | 'workers' | 'jobs' | 'logs' | 'payments';
+type AdminSubtab =
+  | 'approvals'
+  | 'office_staff'
+  | 'workers'
+  | 'jobs'
+  | 'logs'
+  | 'payments'
+  | 'integration';
 
 function sortByCreatedDesc<T extends { createdAt: { toMillis?: () => number } | null }>(
   items: T[]
@@ -74,13 +87,14 @@ function sortByCreatedDesc<T extends { createdAt: { toMillis?: () => number } | 
   });
 }
 
-export function AdminView({ t, lang }: AdminViewProps) {
+export function AdminView({ t, lang, initialSection }: AdminViewProps) {
   const { user, worker, isAdmin, authReady } = useAuth();
-  const [subtab, setSubtab] = useState<AdminSubtab>('approvals');
+  const [subtab, setSubtab] = useState<AdminSubtab>(() => initialSection || 'approvals');
   const [deptFilter, setDeptFilter] = useState<'all' | WorkDepartment>('all');
   const [workers, setWorkers] = useState<WorkerProfile[]>([]);
   const [registrations, setRegistrations] = useState<WorkerRegistrationRecord[]>([]);
   const [officeNotices, setOfficeNotices] = useState<OfficeNoticeRecord[]>([]);
+  const [officeStaffList, setOfficeStaffList] = useState<OfficeStaffRecord[]>([]);
   const [officeStaffIds, setOfficeStaffIds] = useState<Set<string>>(new Set());
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [workLogs, setWorkLogs] = useState<WorkLogRecord[]>([]);
@@ -95,6 +109,12 @@ export function AdminView({ t, lang }: AdminViewProps) {
   const [regZone, setRegZone] = useState('');
   const [savingReg, setSavingReg] = useState(false);
   const [regNotes, setRegNotes] = useState<Record<string, string>>({});
+
+  // Field Workers search & status filter
+  const [workerSearch, setWorkerSearch] = useState('');
+  const [workerStatusFilter, setWorkerStatusFilter] = useState<
+    'all' | 'online' | 'offline' | 'approved' | 'suspended'
+  >('all');
 
   // Edit Existing Worker modal state
   const [editingWorker, setEditingWorker] = useState<WorkerProfile | null>(null);
@@ -163,10 +183,11 @@ export function AdminView({ t, lang }: AdminViewProps) {
     const unsubOfficeStaff = onSnapshot(
       query(collection(db, 'officeStaff'), limit(100)),
       (snap) => {
-        const ids = new Set(
-          snap.docs.map((d) => (d.data() as OfficeStaffRecord).staffId)
+        const list = sortByCreatedDesc(
+          snap.docs.map((d) => d.data() as OfficeStaffRecord)
         );
-        setOfficeStaffIds(ids);
+        setOfficeStaffList(list);
+        setOfficeStaffIds(new Set(list.map((s) => s.staffId)));
       },
       (error) => handleFirestoreError(error, OperationType.LIST, 'officeStaff')
     );
@@ -255,10 +276,29 @@ export function AdminView({ t, lang }: AdminViewProps) {
     });
   }, [workers]);
 
-  const filteredWorkers = useMemo(
-    () => (deptFilter === 'all' ? workers : workers.filter((w) => w.roleLabel === deptFilter)),
-    [workers, deptFilter]
-  );
+  const filteredWorkers = useMemo(() => {
+    const q = workerSearch.trim().toLowerCase();
+    return workers.filter((w) => {
+      if (deptFilter !== 'all' && w.roleLabel !== deptFilter) return false;
+      if (workerStatusFilter === 'online' && !w.isOnline) return false;
+      if (workerStatusFilter === 'offline' && w.isOnline) return false;
+      if (workerStatusFilter === 'approved' && w.approvalStatus !== 'approved') return false;
+      if (
+        workerStatusFilter === 'suspended' &&
+        w.approvalStatus !== 'suspended' &&
+        w.approvalStatus !== 'rejected'
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        w.displayName.toLowerCase().includes(q) ||
+        w.email.toLowerCase().includes(q) ||
+        (w.phone || '').toLowerCase().includes(q) ||
+        (w.zone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [workers, deptFilter, workerSearch, workerStatusFilter]);
 
   const filteredJobs = useMemo(
     () => (deptFilter === 'all' ? jobs : jobs.filter((j) => j.category === deptFilter)),
@@ -446,6 +486,47 @@ export function AdminView({ t, lang }: AdminViewProps) {
     }
   }
 
+  async function handleGrantOfficeStaffByUid(
+    uid: string,
+    name: string,
+    email: string
+  ): Promise<boolean> {
+    if (!user) return false;
+    const cleanUid = uid.trim();
+    const cleanName = clampText(name.trim(), FIELD_LIMITS.displayName);
+    const cleanEmail = clampText(email.trim().toLowerCase(), FIELD_LIMITS.email);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid) || !cleanName) return false;
+
+    setFeedback(null);
+    try {
+      await setDoc(doc(db, 'officeStaff', cleanUid), {
+        staffId: cleanUid,
+        displayName: cleanName,
+        email: cleanEmail,
+        grantedBy: user.uid,
+        createdAt: serverTimestamp(),
+      });
+      setFeedback(`${cleanName}: ${t.officeStaffAdded}`);
+      return true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `officeStaff/${cleanUid}`);
+      return false;
+    }
+  }
+
+  async function handleRevokeOfficeStaff(staff: OfficeStaffRecord) {
+    setBusyId(staff.staffId);
+    setFeedback(null);
+    try {
+      await deleteDoc(doc(db, 'officeStaff', staff.staffId));
+      setFeedback(`${staff.displayName}: ${t.officeStaffRevoked}`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `officeStaff/${staff.staffId}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function handleRegisterWorkerDirect(e: FormEvent) {
     e.preventDefault();
     if (!user || !regName.trim() || !regEmail.trim()) return;
@@ -526,6 +607,9 @@ export function AdminView({ t, lang }: AdminViewProps) {
         ...(nextStatus !== 'approved' ? { isOnline: false } : {}),
         updatedAt: serverTimestamp(),
       });
+      if (nextStatus === 'suspended' && officeStaffIds.has(w.workerId)) {
+        await deleteDoc(doc(db, 'officeStaff', w.workerId));
+      }
       setFeedback(
         lang === 'am'
           ? `${w.displayName}: ${t.approvalStatuses[nextStatus]}`
@@ -562,6 +646,9 @@ export function AdminView({ t, lang }: AdminViewProps) {
         ...(editApproval !== 'approved' ? { isOnline: false } : {}),
         updatedAt: serverTimestamp(),
       });
+      if (editApproval !== 'approved' && officeStaffIds.has(editingWorker.workerId)) {
+        await deleteDoc(doc(db, 'officeStaff', editingWorker.workerId));
+      }
       setFeedback(
         lang === 'am'
           ? `የ${editName} መገለጫ ተዘምኗል።`
@@ -615,15 +702,46 @@ export function AdminView({ t, lang }: AdminViewProps) {
     }
   }
 
+  async function handleToggleNoticeActive(notice: OfficeNoticeRecord) {
+    setBusyId(notice.noticeId);
+    try {
+      await updateDoc(doc(db, 'officeNotices', notice.noticeId), {
+        active: !notice.active,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `officeNotices/${notice.noticeId}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const officePendingCount =
+    pendingRegistrations.length +
+    pendingJobs.length +
+    processingPayments.length +
+    draftNotices.length;
+  const workerSuspendedCount = workers.filter(
+    (w) => w.approvalStatus === 'suspended' || w.approvalStatus === 'rejected'
+  ).length;
+
   const subtabs: { key: AdminSubtab; label: string }[] = [
     {
       key: 'approvals',
       label: `${lang === 'am' ? 'ማጽደቂያ' : 'Approvals'}${totalPendingCount > 0 ? ` (${totalPendingCount})` : ''}`,
     },
-    { key: 'workers', label: t.adminSubtabs.workers },
+    {
+      key: 'office_staff',
+      label: `${lang === 'am' ? 'የቢሮ ሰራተኞች' : 'Office Staff'} (${officeStaffList.length})`,
+    },
+    {
+      key: 'workers',
+      label: `${t.adminSubtabs.workers} (${workers.length})`,
+    },
     { key: 'jobs', label: t.adminSubtabs.jobs },
     { key: 'logs', label: `${t.adminSubtabs.logs}${pendingLogsCount > 0 ? ` (${pendingLogsCount})` : ''}` },
     { key: 'payments', label: t.adminSubtabs.payments },
+    { key: 'integration', label: t.kasMarketTab },
   ];
 
   return (
@@ -655,32 +773,174 @@ export function AdminView({ t, lang }: AdminViewProps) {
         </div>
       </div>
 
+      {/* Admin Control Mode Cards: Separate Office Staff vs Field Workers */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            setSubtab('office_staff');
+            setFeedback(null);
+          }}
+          className={`text-left rounded-2xl border p-4 sm:p-5 transition-colors ${
+            subtab === 'office_staff'
+              ? 'bg-[#101828] border-[#101828] text-white'
+              : 'bg-white border-[#E4E7EC] hover:border-[#98A2B3] text-[#101828]'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  subtab === 'office_staff'
+                    ? 'bg-white/15 text-white'
+                    : 'bg-[#F2F4F7] text-[#101828]'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-sm font-bold">
+                  {lang === 'am' ? 'የቢሮ ሰራተኞች መቆጣጠሪያ' : 'Office Staff Control'}
+                </div>
+                <div
+                  className={`text-xs ${
+                    subtab === 'office_staff' ? 'text-white/75' : 'text-[#667085]'
+                  }`}
+                >
+                  {lang === 'am'
+                    ? 'ፈቃድ መስጠት፣ ማንሳት እና እንቅስቃሴ መከታተል'
+                    : 'Authorize, revoke & audit staff activity'}
+                </div>
+              </div>
+            </div>
+            <span className="text-2xl font-bold tabular-nums">{officeStaffList.length}</span>
+          </div>
+          <div
+            className={`mt-3 pt-3 border-t text-xs flex flex-wrap gap-x-4 gap-y-1 tabular-nums ${
+              subtab === 'office_staff'
+                ? 'border-white/15 text-white/85'
+                : 'border-[#F2F4F7] text-[#475467]'
+            }`}
+          >
+            <span>
+              {officePendingCount}{' '}
+              {lang === 'am' ? 'ማጽደቅ የሚጠብቅ ከቢሮ' : 'pending from office'}
+            </span>
+            <span>
+              {officeNotices.filter((n) => !n.active).length}{' '}
+              {lang === 'am' ? 'ረቂቅ መመሪያዎች' : 'draft notices'}
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSubtab('workers');
+            setFeedback(null);
+          }}
+          className={`text-left rounded-2xl border p-4 sm:p-5 transition-colors ${
+            subtab === 'workers'
+              ? 'bg-[#0F5132] border-[#0F5132] text-white'
+              : 'bg-white border-[#E4E7EC] hover:border-[#98A2B3] text-[#101828]'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  subtab === 'workers'
+                    ? 'bg-white/15 text-white'
+                    : 'bg-[#ECFDF3] text-[#0F5132]'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-sm font-bold">
+                  {lang === 'am' ? 'የሰራተኞች መቆጣጠሪያ' : 'Field Workers Control'}
+                </div>
+                <div
+                  className={`text-xs ${
+                    subtab === 'workers' ? 'text-white/75' : 'text-[#667085]'
+                  }`}
+                >
+                  {lang === 'am'
+                    ? 'መዝግብ፣ Online/Offline ተቆጣጠር፣ አግድ/አጽድቅ'
+                    : 'Register, monitor status, approve & suspend'}
+                </div>
+              </div>
+            </div>
+            <span className="text-2xl font-bold tabular-nums">{workers.length}</span>
+          </div>
+          <div
+            className={`mt-3 pt-3 border-t text-xs flex flex-wrap gap-x-4 gap-y-1 tabular-nums ${
+              subtab === 'workers'
+                ? 'border-white/15 text-white/85'
+                : 'border-[#F2F4F7] text-[#475467]'
+            }`}
+          >
+            <span>
+              {onlineCount} {t.online}
+            </span>
+            <span>
+              {workerSuspendedCount}{' '}
+              {lang === 'am' ? 'የታገዱ / የተመለሱ' : 'suspended / rejected'}
+            </span>
+            <span>{formatEtb(totalPaidAll, lang)}</span>
+          </div>
+        </button>
+      </section>
+
       {/* Admin KPI Row */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-[#E4E7EC] rounded-2xl p-4 sm:p-5">
+        <button
+          type="button"
+          onClick={() => {
+            setSubtab('workers');
+            setWorkerStatusFilter('online');
+          }}
+          className="text-left bg-white border border-[#E4E7EC] hover:border-[#0F5132]/40 rounded-2xl p-4 sm:p-5 transition-colors"
+        >
           <div className="text-xs text-[#667085]">{t.onlineWorkers}</div>
           <div className="mt-2 text-2xl sm:text-3xl font-bold text-[#0F5132] tabular-nums">
             {onlineCount}
           </div>
-        </div>
-        <div className="bg-white border border-[#E4E7EC] rounded-2xl p-4 sm:p-5">
-          <div className="text-xs text-[#667085]">{t.totalWorkers}</div>
-          <div className="mt-2 text-2xl sm:text-3xl font-bold text-[#101828] tabular-nums">
-            {workers.length}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubtab('office_staff');
+          }}
+          className="text-left bg-white border border-[#E4E7EC] hover:border-[#101828]/40 rounded-2xl p-4 sm:p-5 transition-colors"
+        >
+          <div className="text-xs text-[#667085]">
+            {lang === 'am' ? 'የቢሮ ሰራተኞች' : 'Office Staff'}
           </div>
-        </div>
-        <div className="bg-white border border-[#E4E7EC] rounded-2xl p-4 sm:p-5">
+          <div className="mt-2 text-2xl sm:text-3xl font-bold text-[#101828] tabular-nums">
+            {officeStaffList.length}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubtab('approvals')}
+          className="text-left bg-white border border-[#E4E7EC] hover:border-[#B45309]/40 rounded-2xl p-4 sm:p-5 transition-colors"
+        >
           <div className="text-xs text-[#667085]">{t.pendingApprovals}</div>
           <div className="mt-2 text-2xl sm:text-3xl font-bold text-[#B45309] tabular-nums">
             {totalPendingCount}
           </div>
-        </div>
-        <div className="bg-white border border-[#E4E7EC] rounded-2xl p-4 sm:p-5">
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubtab('payments')}
+          className="text-left bg-white border border-[#E4E7EC] hover:border-[#101828]/40 rounded-2xl p-4 sm:p-5 transition-colors"
+        >
           <div className="text-xs text-[#667085]">{t.totalPaidLabel}</div>
           <div className="mt-2 text-xl sm:text-2xl font-bold text-[#101828] tabular-nums truncate">
             {formatEtb(totalPaidAll, lang)}
           </div>
-        </div>
+        </button>
       </section>
 
       {feedback && (
@@ -1022,9 +1282,31 @@ export function AdminView({ t, lang }: AdminViewProps) {
         </div>
       )}
 
-      {/* Subtab: Live Workers */}
+      {/* Subtab: Dedicated Office Staff Control & Activity Monitor */}
+      {subtab === 'office_staff' && (
+        <AdminOfficeStaffPanel
+          t={t}
+          lang={lang}
+          officeStaffList={officeStaffList}
+          registrations={registrations}
+          jobs={jobs}
+          payments={payments}
+          officeNotices={officeNotices}
+          busyId={busyId}
+          onGrantOfficeStaff={handleGrantOfficeStaffByUid}
+          onRevokeOfficeStaff={handleRevokeOfficeStaff}
+          onReviewRegistration={handleReviewRegistration}
+          onApproveJob={handleApproveJob}
+          onMarkPaymentPaid={markPaymentPaid}
+          onToggleNoticeActive={handleToggleNoticeActive}
+          onDeleteNotice={handleDeleteNotice}
+        />
+      )}
+
+      {/* Subtab: Dedicated Field Workers Control */}
       {subtab === 'workers' && (
         <div className="space-y-4">
+
           <form
             onSubmit={(e) => void handleRegisterWorkerDirect(e)}
             className="bg-white border border-[#E4E7EC] rounded-2xl p-5 space-y-3.5"
@@ -1170,13 +1452,48 @@ export function AdminView({ t, lang }: AdminViewProps) {
             </div>
           )}
 
-          {!selectedDeptConfig && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-[#667085] tabular-nums">
-                {t.allDepartments} · {filteredWorkers.length}
-              </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { key: 'all', label: `${t.all} (${workers.length})` },
+                  { key: 'online', label: `${t.online} (${onlineCount})` },
+                  { key: 'offline', label: `${t.offline} (${workers.length - onlineCount})` },
+                  {
+                    key: 'approved',
+                    label: `${t.approvalStatuses.approved} (${workers.filter((w) => w.approvalStatus === 'approved').length})`,
+                  },
+                  {
+                    key: 'suspended',
+                    label: `${t.approvalStatuses.suspended} (${workerSuspendedCount})`,
+                  },
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => setWorkerStatusFilter(chip.key)}
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap tabular-nums ${
+                    workerStatusFilter === chip.key
+                      ? 'bg-[#0F5132] border-[#0F5132] text-white'
+                      : 'bg-white border-[#D0D5DD] text-[#475467] hover:bg-[#F6F7F8]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
             </div>
-          )}
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-[#98A2B3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={workerSearch}
+                onChange={(e) => setWorkerSearch(e.target.value)}
+                placeholder={lang === 'am' ? 'ሰራተኛ ፈልግ (ስም፣ ስልክ፣ ዞን)...' : 'Search name, phone, zone...'}
+                className="w-full min-h-[38px] pl-9 pr-3 rounded-xl border border-[#D0D5DD] bg-white text-xs"
+              />
+            </div>
+          </div>
 
           <section className="bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden">
             {filteredWorkers.length === 0 ? (
@@ -1809,6 +2126,10 @@ export function AdminView({ t, lang }: AdminViewProps) {
             )}
           </section>
         </div>
+      )}
+
+      {subtab === 'integration' && (
+        <KasMarketIntegrationPanel t={t} lang={lang} />
       )}
 
       {editingWorker && (

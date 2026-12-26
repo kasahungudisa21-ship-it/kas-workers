@@ -210,4 +210,13 @@ export interface OfficeNoticeRecord {
   updatedAt: Timestamp | null;
 }
 
+export interface KasMarketSettings {
+  settingId: 'kasMarket';
+  parentAppName: string;
+  kasMarketUrl: string;
+  embedEnabled: boolean;
+  updatedBy: string;
+  updatedAt: Timestamp | null;
+}
+
 export type ActiveTab = 'status' | 'jobs' | 'log' | 'payments' | 'office' | 'admin';

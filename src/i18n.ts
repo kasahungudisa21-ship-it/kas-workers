@@ -158,6 +158,37 @@ export interface Translations {
   publishedNotice: string;
   suspendWorker: string;
   activateWorker: string;
+  backToKasMarket: string;
+  partOfKasMarket: string;
+  kasMarketTab: string;
+  kasMarketIntegrationTitle: string;
+  kasMarketIntegrationDesc: string;
+  kasMarketUrlLabel: string;
+  parentAppNameLabel: string;
+  embedEnabledLabel: string;
+  connectionDetailsTitle: string;
+  copySnippet: string;
+  copied: string;
+  openKasMarket: string;
+  settingsSaved: string;
+  deepLinksTitle: string;
+  invalidUrlMsg: string;
+  restrictedTitle: string;
+  restrictedBadge: string;
+  restrictedMessage: string;
+  yourAccessId: string;
+  copyId: string;
+  addOfficeStaffTitle: string;
+  addOfficeStaffDesc: string;
+  officeStaffListTitle: string;
+  staffUidLabel: string;
+  grantOfficeAccess: string;
+  revokeAccess: string;
+  officeStaffAdded: string;
+  officeStaffRevoked: string;
+  invalidUidMsg: string;
+  noDirectOfficeStaff: string;
+  internalOnlyTag: string;
   roles: Record<WorkerRole, string>;
   categories: Record<JobCategory, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -168,14 +199,14 @@ export interface Translations {
 
 const am: Translations = {
   appName: 'Kas Workers',
-  tagline: 'የሰራተኞች የስራ እና የክፍያ መቆጣጠሪያ',
-  signInTitle: 'ወደ Kas Workers ይግቡ',
+  tagline: 'የKas Market የውስጥ የአስተዳደር እና የቢሮ መቆጣጠሪያ',
+  signInTitle: 'የውስጥ መቆጣጠሪያ መግቢያ',
   signInSubtitle:
-    'Online/Offline ሁኔታዎን ለመቀየር፣ የተሰጡ ስራዎችን ለማየት፣ ስራ ለመመዝገብ እና የክፍያ ታሪክዎን ለመከታተል በGoogle መለያዎ ይግቡ።',
+    'ይህ ሲስተም ለKas Market Admin እና በAdmin ፈቃድ ለተሰጣቸው የቢሮ ሰራተኞች ብቻ ነው። ለህዝብ ክፍት አይደለም።',
   signInWithGoogle: 'በGoogle ይግቡ',
   signingIn: 'በመግባት ላይ...',
   signOut: 'ውጣ',
-  authOnlyNotice: 'መረጃዎ በቅጽበት ከKas Market Admin ጋር ይመሳሰላል።',
+  authOnlyNotice: 'ፈቃድ ያልተሰጣቸው መለያዎች ወደ ውስጣዊው መረጃ መግባት አይችሉም።',
   tabs: {
     status: 'ሁኔታ',
     jobs: 'ስራዎች',
@@ -326,6 +357,40 @@ const am: Translations = {
   publishedNotice: 'ታትሟል',
   suspendWorker: 'አግድ',
   activateWorker: 'አጽድቅ / ክፈት',
+  backToKasMarket: 'ወደ Kas Market ተመለስ',
+  partOfKasMarket: 'Kas Market',
+  kasMarketTab: 'Kas Market',
+  kasMarketIntegrationTitle: 'ከKas Market ጋር ግንኙነት',
+  kasMarketIntegrationDesc:
+    'Kas Workers በተመሳሳይ Firebase Project (kas-market-a2862) ስር ተገናኝቷል። ዋናውን Kas Market ገጽ እና የAdmin ማስያዣ ኮድ እዚህ ያስተዳድሩ።',
+  kasMarketUrlLabel: 'የዋናው Kas Market አድራሻ (URL)',
+  parentAppNameLabel: 'የዋናው አፕ ስም',
+  embedEnabledLabel: 'በKas Market Admin ውስጥ (iframe) መክፈት ይፈቀድ',
+  connectionDetailsTitle: 'የቀጥታ Firebase ግንኙነት መረጃ',
+  copySnippet: 'ኮድ ቅዳ',
+  copied: 'ተቀድቷል',
+  openKasMarket: 'Kas Market ክፈት',
+  settingsSaved: 'የKas Market ግንኙነት መረጃ ተቀምጧል።',
+  deepLinksTitle: 'ቀጥታ ማስፈንጠሪያዎች (Deep Links)',
+  invalidUrlMsg: 'እባክዎ በ https:// ወይም http:// የሚጀምር ትክክለኛ URL ያስገቡ።',
+  restrictedTitle: 'ፈቃድ የተገደበ ሲስተም',
+  restrictedBadge: 'ለውስጥ አገልግሎት ብቻ',
+  restrictedMessage:
+    'ይህ መተግበሪያ ለKas Market Admin እና በAdmin ፈቃድ ለተሰጣቸው የቢሮ ሰራተኞች ብቻ ነው። ለህዝብ ወይም ፈቃድ ለሌላቸው መለያዎች አይታይም።',
+  yourAccessId: 'የመዳረሻ መለያዎ (UID)',
+  copyId: 'መለያ ቅዳ',
+  addOfficeStaffTitle: 'የቢሮ ሰራተኛ ፈቃድ ስጥ',
+  addOfficeStaffDesc:
+    'የቢሮ ሰራተኛው መግቢያ ገጽ ላይ የሚታየውን Access ID (UID) እዚህ በማስገባት የቢሮ መቆጣጠሪያ ፈቃድ ይስጡ።',
+  officeStaffListTitle: 'ፈቃድ ያላቸው የቢሮ ሰራተኞች',
+  staffUidLabel: 'Access ID (UID)',
+  grantOfficeAccess: 'ፈቃድ ስጥ',
+  revokeAccess: 'ፈቃድ አንሳ',
+  officeStaffAdded: 'የቢሮ መቆጣጠሪያ ፈቃድ ተሰጥቷል።',
+  officeStaffRevoked: 'የቢሮ መቆጣጠሪያ ፈቃድ ተነስቷል።',
+  invalidUidMsg: 'እባክዎ ትክክለኛ Access ID (UID) ያስገቡ (ፊደል፣ ቁጥር፣ _ ወይም - ብቻ)።',
+  noDirectOfficeStaff: 'እስካሁን ፈቃድ የተሰጠው የቢሮ ሰራተኛ የለም።',
+  internalOnlyTag: 'Admin እና የቢሮ ሰራተኞች ብቻ',
   roles: {
     house_rental: 'ቤት ማከራየት',
     delivery: 'ዴሊቨሪ (Delivery)',
@@ -379,14 +444,14 @@ const am: Translations = {
 
 const en: Translations = {
   appName: 'Kas Workers',
-  tagline: 'Worker shift, jobs & payout tracker',
-  signInTitle: 'Sign in to Kas Workers',
+  tagline: 'Private internal control desk for Kas Market',
+  signInTitle: 'Internal Staff Sign In',
   signInSubtitle:
-    'Sign in with Google to toggle Online/Offline, view assigned jobs, log completed work, and track payments.',
+    'Access is strictly restricted to the Kas Market Admin and Admin-authorized Office Staff. This portal is not visible to the public.',
   signInWithGoogle: 'Sign in with Google',
   signingIn: 'Signing in...',
   signOut: 'Sign out',
-  authOnlyNotice: 'Your updates sync in real time with Kas Market Admin.',
+  authOnlyNotice: 'Unauthorized accounts cannot view or access internal records.',
   tabs: {
     status: 'Status',
     jobs: 'Jobs',
@@ -537,6 +602,40 @@ const en: Translations = {
   publishedNotice: 'Published',
   suspendWorker: 'Suspend',
   activateWorker: 'Approve / Activate',
+  backToKasMarket: 'Back to Kas Market',
+  partOfKasMarket: 'Kas Market',
+  kasMarketTab: 'Kas Market',
+  kasMarketIntegrationTitle: 'Kas Market Integration',
+  kasMarketIntegrationDesc:
+    'Kas Workers already shares the Kas Market Firebase project (kas-market-a2862). Configure the parent Kas Market portal link and copy the live database connector below.',
+  kasMarketUrlLabel: 'Main Kas Market App URL',
+  parentAppNameLabel: 'Parent App Name',
+  embedEnabledLabel: 'Allow embedding inside Kas Market Admin',
+  connectionDetailsTitle: 'Live Firebase Connection Details',
+  copySnippet: 'Copy Snippet',
+  copied: 'Copied',
+  openKasMarket: 'Open Kas Market',
+  settingsSaved: 'Kas Market connection settings saved.',
+  deepLinksTitle: 'Direct Launch Links (Deep Links)',
+  invalidUrlMsg: 'Please enter a valid URL starting with https:// or http://.',
+  restrictedTitle: 'Restricted Internal Portal',
+  restrictedBadge: 'Private System',
+  restrictedMessage:
+    'This application is strictly for Kas Market Admin and Admin-authorized Office Staff. Public and unauthorized accounts cannot access it.',
+  yourAccessId: 'Your Access ID (UID)',
+  copyId: 'Copy ID',
+  addOfficeStaffTitle: 'Authorize Office Staff',
+  addOfficeStaffDesc:
+    'Paste the Access ID (UID) shown on the staff member’s restricted screen to grant immediate Office Desk access.',
+  officeStaffListTitle: 'Authorized Office Staff',
+  staffUidLabel: 'Access ID (UID)',
+  grantOfficeAccess: 'Grant Access',
+  revokeAccess: 'Revoke',
+  officeStaffAdded: 'Office Desk access granted.',
+  officeStaffRevoked: 'Office Desk access revoked.',
+  invalidUidMsg: 'Enter a valid Access ID (letters, numbers, _ or - only).',
+  noDirectOfficeStaff: 'No Office Staff accounts authorized yet.',
+  internalOnlyTag: 'Admin & Authorized Office Staff Only',
   roles: {
     house_rental: 'House Rental',
     delivery: 'Delivery',

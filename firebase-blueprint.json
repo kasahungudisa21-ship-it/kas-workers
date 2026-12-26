@@ -605,6 +605,46 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Parent Kas Market integration settings managed exclusively by Admin.",
+      "type": "object",
+      "properties": {
+        "settingId": {
+          "type": "string",
+          "enum": ["kasMarket"]
+        },
+        "parentAppName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "kasMarketUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "embedEnabled": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "settingId",
+        "parentAppName",
+        "kasMarketUrl",
+        "embedEnabled",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -639,6 +679,10 @@
     "/payments/{paymentId}": {
       "schema": { "$ref": "#/entities/Payment" },
       "description": "Worker payout history managed exclusively by Kas Market Admin."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Parent Kas Market integration settings controlled exclusively by Admin."
     }
   }
 }

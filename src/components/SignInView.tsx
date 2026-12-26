@@ -1,4 +1,4 @@
-import { Briefcase, ClipboardCheck, Globe, Wallet } from 'lucide-react';
+import { ClipboardList, Globe, Lock, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { Translations } from '../i18n';
 import type { AppLanguage } from '../types';
@@ -15,9 +15,13 @@ export function SignInView({ t, lang, onToggleLang }: SignInViewProps) {
   return (
     <div className="min-h-screen bg-[#F6F7F8] flex flex-col">
       <header className="h-14 px-4 sm:px-8 flex items-center justify-between border-b border-[#E4E7EC] bg-white">
-        <span className="text-base font-bold tracking-tight text-[#101828] whitespace-nowrap">
-          {t.appName}
-        </span>
+        <div className="flex items-center gap-2 whitespace-nowrap">
+          <span className="text-xs font-medium text-[#667085]">{t.partOfKasMarket}</span>
+          <span className="text-[#D0D5DD]" aria-hidden="true">/</span>
+          <span className="text-base font-bold tracking-tight text-[#101828]">
+            {t.appName}
+          </span>
+        </div>
         <button
           type="button"
           onClick={onToggleLang}
@@ -32,8 +36,9 @@ export function SignInView({ t, lang, onToggleLang }: SignInViewProps) {
         <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden">
           <div className="md:col-span-6 p-6 sm:p-10 bg-[#0F5132] text-white flex flex-col justify-between gap-8">
             <div className="space-y-3">
-              <div className="text-xs font-medium text-white/75 tracking-wide">
-                Kas Market
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 tracking-wide">
+                <Lock className="w-3.5 h-3.5" />
+                <span>{t.restrictedBadge}</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold leading-snug text-balance">
                 {t.appName}
@@ -45,27 +50,27 @@ export function SignInView({ t, lang, onToggleLang }: SignInViewProps) {
 
             <div className="space-y-4 border-t border-white/15 pt-6">
               <div className="flex items-start gap-3">
-                <Briefcase className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
+                <ShieldCheck className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
                 <div className="text-sm text-white/90">
                   {lang === 'am'
-                    ? 'Online / Offline ሁኔታ እና የተሰጡ ስራዎች'
-                    : 'Online / Offline status & assigned jobs'}
+                    ? 'የKas Market Admin ሙሉ መቆጣጠሪያ እና ማጽደቂያ'
+                    : 'Full Kas Market Admin approvals & access control'}
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <ClipboardCheck className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
+                <ClipboardList className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
                 <div className="text-sm text-white/90">
                   {lang === 'am'
-                    ? 'የዕለት ተዕለት ስራ መመዝገቢያ'
-                    : 'Daily work logging & approval tracking'}
+                    ? 'ፈቃድ ለተሰጣቸው የቢሮ ሰራተኞች ብቻ የተገደበ ዳሽቦርድ'
+                    : 'Office Desk restricted strictly to authorized staff'}
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <Wallet className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
+                <Lock className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
                 <div className="text-sm text-white/90">
                   {lang === 'am'
-                    ? 'የተሟላ የክፍያ ታሪክ'
-                    : 'Transparent payment history'}
+                    ? 'ለህዝብ እና ፈቃድ ለሌላቸው መለያዎች አይታይም'
+                    : 'Not visible to public or unauthorized accounts'}
                 </div>
               </div>
             </div>

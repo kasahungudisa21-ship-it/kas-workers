@@ -14,15 +14,11 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  collection,
   doc,
-  limit,
   onSnapshot,
-  query,
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
 } from 'firebase/firestore';
 import {
   ADMIN_EMAIL,
@@ -36,6 +32,7 @@ import {
 import { clampText, sanitizeWorkerName } from '../lib/format';
 import {
   FIELD_LIMITS,
+  type KasMarketSettings,
   type WorkerProfile,
   type WorkerRegistrationRecord,
   type WorkerRole,
@@ -49,15 +46,20 @@ export type ApprovalState =
   | 'suspended'
   | 'unregistered';
 
+export type AccessState = 'loading' | 'authorized' | 'denied';
+
 interface AuthContextValue {
   user: User | null;
   worker: WorkerProfile | null;
   myRegistration: WorkerRegistrationRecord | null;
+  kasMarketSettings: KasMarketSettings | null;
   authReady: boolean;
   isAdmin: boolean;
   isOfficeStaff: boolean;
   isApproved: boolean;
   approvalState: ApprovalState;
+  canAccessApp: boolean;
+  accessState: AccessState;
   canAccessOffice: boolean;
   connectionState: 'ok' | 'offline';
   signingIn: boolean;
@@ -72,11 +74,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [worker, setWorker] = useState<WorkerProfile | null>(null);
-  const [workerLoaded, setWorkerLoaded] = useState(false);
-  const [myRegistration, setMyRegistration] = useState<WorkerRegistrationRecord | null>(null);
-  const [regLoaded, setRegLoaded] = useState(false);
+  const [kasMarketSettings, setKasMarketSettings] = useState<KasMarketSettings | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isOfficeStaffDoc, setIsOfficeStaffDoc] = useState(false);
+  const [officeStaffLoaded, setOfficeStaffLoaded] = useState(false);
   const [connectionState, setConnectionState] = useState<'ok' | 'offline'>('ok');
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -91,10 +92,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthReady(true);
       if (!firebaseUser) {
         setWorker(null);
-        setWorkerLoaded(false);
-        setMyRegistration(null);
-        setRegLoaded(false);
+        setKasMarketSettings(null);
         setIsOfficeStaffDoc(false);
+        setOfficeStaffLoaded(false);
       }
     });
     return unsubscribe;
@@ -105,38 +105,81 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userEmail = user?.email?.toLowerCase() ?? '';
   const isAdmin = Boolean(uid && emailVerified && userEmail === ADMIN_EMAIL);
   const isOfficeStaff = Boolean(uid && emailVerified && isOfficeStaffDoc);
-  const isApproved = Boolean(
-    isAdmin || (worker && worker.approvalStatus === 'approved')
-  );
-  const canAccessOffice = isAdmin || (isOfficeStaff && isApproved);
+  const canAccessApp = Boolean(isAdmin || isOfficeStaff);
+  const isApproved = canAccessApp;
+  const canAccessOffice = canAccessApp;
 
+  // Verify officeStaff/{uid} authorization BEFORE granting access or flashing denied screen
   useEffect(() => {
     if (!authReady || !uid || !emailVerified) {
       setIsOfficeStaffDoc(false);
+      setOfficeStaffLoaded(true);
       return;
     }
+    if (isAdmin) {
+      setIsOfficeStaffDoc(false);
+      setOfficeStaffLoaded(true);
+      return;
+    }
+    setOfficeStaffLoaded(false);
     const staffRef = doc(db, 'officeStaff', uid);
     const unsubscribe = onSnapshot(
       staffRef,
       (snapshot) => {
         setIsOfficeStaffDoc(snapshot.exists());
+        setOfficeStaffLoaded(true);
       },
       (error) => {
+        setIsOfficeStaffDoc(false);
+        setOfficeStaffLoaded(true);
         if (error instanceof Error && error.message.includes('Missing or insufficient')) {
-          setIsOfficeStaffDoc(false);
           return;
         }
         handleFirestoreError(error, OperationType.GET, `officeStaff/${uid}`);
       }
     );
     return unsubscribe;
-  }, [authReady, uid, emailVerified]);
+  }, [authReady, uid, emailVerified, isAdmin]);
 
-  // Listen to worker's own profile. Admin auto-creates their own approved profile.
-  // Non-admin users can NEVER self-register; they must have an Admin-approved registration.
+  const accessState: AccessState = useMemo(() => {
+    if (!authReady) return 'loading';
+    if (!uid) return 'denied';
+    if (isAdmin) return 'authorized';
+    if (!emailVerified) return 'denied';
+    if (!officeStaffLoaded) return 'loading';
+    return isOfficeStaff ? 'authorized' : 'denied';
+  }, [authReady, uid, isAdmin, emailVerified, officeStaffLoaded, isOfficeStaff]);
+
+  const approvalState: ApprovalState = useMemo(() => {
+    if (accessState === 'loading') return 'loading';
+    return accessState === 'authorized' ? 'approved' : 'unregistered';
+  }, [accessState]);
+
+  // Listen to parent Kas Market settings ONLY for authorized Admin / Office Staff
   useEffect(() => {
-    if (!authReady || !uid || !user) return;
-    setWorkerLoaded(false);
+    if (!authReady || !uid || !canAccessApp) {
+      setKasMarketSettings(null);
+      return;
+    }
+    const settingsRef = doc(db, 'appSettings', 'kasMarket');
+    const unsubscribe = onSnapshot(
+      settingsRef,
+      (snapshot) => {
+        setKasMarketSettings(snapshot.exists() ? (snapshot.data() as KasMarketSettings) : null);
+      },
+      () => {
+        setKasMarketSettings(null);
+      }
+    );
+    return unsubscribe;
+  }, [authReady, uid, canAccessApp]);
+
+  // Listen to own profile record ONLY for authorized Admin / Office Staff
+  useEffect(() => {
+    if (!authReady || !uid || !user || !canAccessApp) {
+      setWorker(null);
+      return;
+    }
     const workerRef = doc(db, 'workers', uid);
     let adminCreateAttempted = false;
 
@@ -145,10 +188,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       (snapshot) => {
         if (snapshot.exists()) {
           setWorker(snapshot.data() as WorkerProfile);
-          setWorkerLoaded(true);
         } else {
           setWorker(null);
-          setWorkerLoaded(true);
           if (isAdmin && !adminCreateAttempted) {
             adminCreateAttempted = true;
             const fallbackName = user.email?.split('@')[0] || 'Admin';
@@ -173,104 +214,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
       (error) => {
-        setWorkerLoaded(true);
+        if (error instanceof Error && error.message.includes('Missing or insufficient')) {
+          setWorker(null);
+          return;
+        }
         handleFirestoreError(error, OperationType.GET, `workers/${uid}`);
       }
     );
 
     return unsubscribe;
-  }, [authReady, uid, user, isAdmin]);
-
-  // Check workerRegistrations for non-Admin users without an existing workers/{uid} profile.
-  // If an Admin-approved registration exists matching the verified email, auto-activate workers/{uid}.
-  useEffect(() => {
-    if (!authReady || !uid || !user || !emailVerified || isAdmin) {
-      setMyRegistration(null);
-      setRegLoaded(true);
-      return;
-    }
-    if (!workerLoaded) {
-      setRegLoaded(false);
-      return;
-    }
-    if (worker) {
-      setMyRegistration(null);
-      setRegLoaded(true);
-      return;
-    }
-
-    setRegLoaded(false);
-    const tokenEmail = user.email || '';
-    const q = query(
-      collection(db, 'workerRegistrations'),
-      where('email', '==', tokenEmail.toLowerCase()),
-      limit(5)
-    );
-    let activationAttempted = false;
-
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const docs = snapshot.docs
-          .map((d) => d.data() as WorkerRegistrationRecord)
-          .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
-
-        const approved = docs.find((r) => r.approvalStatus === 'approved');
-        const pending = docs.find((r) => r.approvalStatus === 'pending');
-        const chosen = approved || pending || docs[0] || null;
-        setMyRegistration(chosen);
-        setRegLoaded(true);
-
-        if (approved && !activationAttempted) {
-          activationAttempted = true;
-          const workerRef = doc(db, 'workers', uid);
-          setDoc(workerRef, {
-            workerId: uid,
-            registrationId: approved.registrationId,
-            displayName: approved.displayName,
-            email: approved.email,
-            phone: approved.phone,
-            roleLabel: approved.roleLabel,
-            zone: approved.zone,
-            isOnline: false,
-            photoURL: clampText(user.photoURL || '', FIELD_LIMITS.photoURL),
-            approvalStatus: 'approved',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-            lastStatusChangeAt: serverTimestamp(),
-          }).catch((error) => {
-            handleFirestoreError(error, OperationType.CREATE, `workers/${uid}`);
-          });
-        }
-      },
-      (error) => {
-        setRegLoaded(true);
-        handleFirestoreError(error, OperationType.LIST, 'workerRegistrations');
-      }
-    );
-
-    return unsubscribe;
-  }, [authReady, uid, user, emailVerified, isAdmin, workerLoaded, worker]);
-
-  const approvalState: ApprovalState = useMemo(() => {
-    if (!authReady) return 'loading';
-    if (!uid) return 'unregistered';
-    if (isAdmin) return 'approved';
-    if (!workerLoaded) return 'loading';
-    if (worker) {
-      if (worker.approvalStatus === 'approved') return 'approved';
-      if (worker.approvalStatus === 'suspended') return 'suspended';
-      if (worker.approvalStatus === 'rejected') return 'rejected';
-      return 'pending';
-    }
-    if (!regLoaded) return 'loading';
-    if (myRegistration) {
-      if (myRegistration.approvalStatus === 'approved') return 'loading';
-      if (myRegistration.approvalStatus === 'rejected') return 'rejected';
-      return 'pending';
-    }
-    return 'unregistered';
-  }, [authReady, uid, isAdmin, workerLoaded, worker, regLoaded, myRegistration]);
+  }, [authReady, uid, user, canAccessApp, isAdmin]);
 
   const signInWithGoogle = useCallback(async () => {
     setSigningIn(true);
@@ -294,7 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const toggleOnlineStatus = useCallback(
     async (nextOnline: boolean) => {
-      if (!uid || !worker || !isApproved || worker.isOnline === nextOnline) return;
+      if (!uid || !worker || !isAdmin || worker.isOnline === nextOnline) return;
       const workerRef = doc(db, 'workers', uid);
       try {
         await updateDoc(workerRef, {
@@ -306,19 +259,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         handleFirestoreError(error, OperationType.UPDATE, `workers/${uid}`);
       }
     },
-    [uid, worker, isApproved]
+    [uid, worker, isAdmin]
   );
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       worker,
-      myRegistration,
+      myRegistration: null,
+      kasMarketSettings,
       authReady,
       isAdmin,
       isOfficeStaff,
       isApproved,
       approvalState,
+      canAccessApp,
+      accessState,
       canAccessOffice,
       connectionState,
       signingIn,
@@ -330,12 +286,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       user,
       worker,
-      myRegistration,
+      kasMarketSettings,
       authReady,
       isAdmin,
       isOfficeStaff,
       isApproved,
       approvalState,
+      canAccessApp,
+      accessState,
       canAccessOffice,
       connectionState,
       signingIn,
