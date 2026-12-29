@@ -30,7 +30,7 @@ export type WorkLogStatus = 'pending' | 'approved' | 'rejected';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 export type WorkerApprovalStatus = ApprovalStatus | 'suspended';
 export type PaymentMethod = 'telebirr' | 'cbe_birr' | 'bank_transfer' | 'cash';
-export type PaymentStatus = 'paid' | 'processing';
+export type PaymentStatus = 'paid' | 'processing' | 'rejected';
 
 export const WORKER_ROLES: WorkerRole[] = [...WORK_DEPARTMENTS];
 export const JOB_CATEGORIES: JobCategory[] = [...WORK_DEPARTMENTS];
@@ -54,6 +54,7 @@ export const FIELD_LIMITS = {
   adminNote: 300,
   reference: 80,
   periodLabel: 80,
+  reason: 300,
   payoutMax: 1000000,
   requestedAmountMax: 500000,
   paymentAmountMax: 5000000,
@@ -76,6 +77,8 @@ export interface WorkerRegistrationRecord {
   submittedBy: string;
   submittedByName: string;
   approvedBy: string;
+  emailVerified?: boolean;
+  emailVerifiedAt?: Timestamp | null;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -186,8 +189,48 @@ export interface PaymentRecord {
   note: string;
   status: PaymentStatus;
   recordedBy: string;
+  recordedByName?: string;
+  approvedBy?: string;
+  approvedByName?: string;
+  rejectionReason?: string;
+  editCount?: number;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+}
+
+export interface PaymentRefRecord {
+  refKey: string;
+  paymentId: string;
+  workerId: string;
+  amountEtb: number;
+  method: PaymentMethod;
+  originalReference: string;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
+
+export type FinanceAuditAction =
+  | 'payment_created'
+  | 'payment_edited'
+  | 'payment_approved'
+  | 'payment_rejected'
+  | 'duplicate_blocked';
+
+export interface FinanceAuditLogRecord {
+  auditId: string;
+  paymentId: string;
+  workerId: string;
+  workerName: string;
+  action: FinanceAuditAction;
+  actorId: string;
+  actorName: string;
+  actorRole: 'admin' | 'finance';
+  previousAmountEtb: number;
+  newAmountEtb: number;
+  method: PaymentMethod;
+  reference: string;
+  reason: string;
+  createdAt: Timestamp | null;
 }
 
 export interface OfficeStaffRecord {
@@ -196,6 +239,23 @@ export interface OfficeStaffRecord {
   email: string;
   grantedBy: string;
   createdAt: Timestamp | null;
+}
+
+export type OfficeAttendanceStatus = 'checked_in' | 'checked_out';
+
+export interface OfficeAttendanceRecord {
+  attendanceId: string;
+  staffId: string;
+  staffName: string;
+  staffEmail: string;
+  workDate: string;
+  checkInAt: Timestamp | null;
+  checkOutAt: Timestamp | null;
+  status: OfficeAttendanceStatus;
+  note: string;
+  managerNote: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export interface ManagerRecord {

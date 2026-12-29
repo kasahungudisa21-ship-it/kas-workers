@@ -33,8 +33,11 @@ import {
   clampText,
   formatRelativeTime,
   getInitials,
+  isLateCheckIn,
+  todayIsoDate,
 } from '../lib/format';
 import { LocationWorkerDirectory } from './LocationWorkerDirectory';
+import { ManagerAttendancePanel } from './ManagerAttendancePanel';
 import {
   WORK_DEPARTMENTS,
   type AppLanguage,
@@ -42,6 +45,7 @@ import {
   type ManagerNotePriority,
   type ManagerNoteRecord,
   type ManagerNoteStatus,
+  type OfficeAttendanceRecord,
   type OfficeNoticeRecord,
   type OfficeStaffRecord,
   type WorkDepartment,
@@ -55,7 +59,7 @@ interface ManagerDashboardViewProps {
   lang: AppLanguage;
 }
 
-type ManagerSection = 'overview' | 'staff' | 'areas' | 'directives' | 'notices';
+type ManagerSection = 'overview' | 'attendance' | 'staff' | 'areas' | 'directives' | 'notices';
 
 function sortByCreatedDesc<T extends { createdAt: { toMillis?: () => number } | null }>(
   items: T[]
@@ -119,6 +123,7 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
   const [workLogs, setWorkLogs] = useState<WorkLogRecord[]>([]);
   const [notices, setNotices] = useState<OfficeNoticeRecord[]>([]);
   const [notes, setNotes] = useState<ManagerNoteRecord[]>([]);
+  const [attendance, setAttendance] = useState<OfficeAttendanceRecord[]>([]);
 
   // Directive composer state
   const [targetStaffId, setTargetStaffId] = useState('all');
@@ -167,6 +172,16 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
       (snap) => setNotes(sortByCreatedDesc(snap.docs.map((d) => d.data() as ManagerNoteRecord))),
       (error) => handleFirestoreError(error, OperationType.LIST, 'managerNotes')
     );
+    const unsubAttendance = onSnapshot(
+      query(collection(db, 'officeAttendance'), limit(300)),
+      (snap) => {
+        const rows = snap.docs
+          .map((d) => d.data() as OfficeAttendanceRecord)
+          .sort((a, b) => b.workDate.localeCompare(a.workDate) || getMillis(b.checkInAt) - getMillis(a.checkInAt));
+        setAttendance(rows);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'officeAttendance')
+    );
 
     return () => {
       unsubStaff();
@@ -176,6 +191,7 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
       unsubLogs();
       unsubNotices();
       unsubNotes();
+      unsubAttendance();
     };
   }, [authReady, canAccessManager, user]);
 
@@ -229,8 +245,19 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
       0
     );
 
+    const today = todayIsoDate();
+    const todayAttendance = attendance.filter((a) => a.workDate === today);
+    const checkedInToday = officeStaffList.filter((s) =>
+      todayAttendance.some((a) => a.staffId === s.staffId)
+    ).length;
+    const lateToday = todayAttendance.filter((a) => isLateCheckIn(a.checkInAt)).length;
+    const activeNowToday = todayAttendance.filter((a) => a.status === 'checked_in').length;
+
     return {
       staffCount: officeStaffList.length,
+      checkedInToday,
+      lateToday,
+      activeNowToday,
       onlineWorkers: workers.filter((w) => w.isOnline).length,
       totalWorkers: workers.length,
       pendingRegs,
@@ -245,7 +272,8 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
       totalOfficeActions,
     };
   }, [
-    officeStaffList.length,
+    officeStaffList,
+    attendance,
     workers,
     registrations,
     jobs,
@@ -392,8 +420,30 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
     }
   }
 
+  async function handleSaveAttendanceManagerNote(attendanceId: string, note: string) {
+    setBusyId(attendanceId);
+    setFeedback(null);
+    try {
+      await updateDoc(doc(db, 'officeAttendance', attendanceId), {
+        managerNote: clampText(note, 200),
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback(
+        lang === 'am' ? 'የመገኘት ማስታወሻው ተቀምጧል።' : 'Attendance note saved.'
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `officeAttendance/${attendanceId}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const navButtons: { key: ManagerSection; label: string }[] = [
     { key: 'overview', label: lang === 'am' ? 'አጠቃላይ እይታ' : 'Overview' },
+    {
+      key: 'attendance',
+      label: `${lang === 'am' ? 'መገኘት' : 'Attendance'} (${totals.checkedInToday}/${totals.staffCount})`,
+    },
     {
       key: 'staff',
       label: `${lang === 'am' ? 'የቢሮ ሰራተኞች' : 'Office Staff'} (${totals.staffCount})`,
@@ -466,9 +516,11 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
           <div className="grid grid-cols-3 gap-4 sm:gap-6 text-left md:text-right shrink-0">
             <div>
               <div className="text-[11px] text-white/70">
-                {lang === 'am' ? 'የቢሮ ሰራተኞች' : 'Office Staff'}
+                {lang === 'am' ? 'ዛሬ የገቡ' : 'Present Today'}
               </div>
-              <div className="text-xl sm:text-2xl font-bold tabular-nums">{totals.staffCount}</div>
+              <div className="text-xl sm:text-2xl font-bold tabular-nums">
+                {totals.checkedInToday}/{totals.staffCount}
+              </div>
             </div>
             <div>
               <div className="text-[11px] text-white/70">
@@ -600,6 +652,19 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
                   </dt>
                   <dd className="font-bold text-[#101828] tabular-nums">{totals.draftNotices}</dd>
                 </div>
+                <div className="px-5 py-3 flex items-center justify-between bg-[#ECFDF3]/60">
+                  <dt className="text-xs font-medium text-[#067647]">
+                    {lang === 'am' ? 'ዛሬ የገቡ የቢሮ ሰራተኞች' : 'Office Staff Checked In'}
+                  </dt>
+                  <dd className="text-xs font-bold text-[#0F5132] tabular-nums">
+                    {totals.checkedInToday}/{totals.staffCount}
+                    {totals.lateToday > 0 && (
+                      <span className="ml-1.5 text-[#B45309]">
+                        ({totals.lateToday} {lang === 'am' ? 'ዘግይቷል' : 'late'})
+                      </span>
+                    )}
+                  </dd>
+                </div>
                 <div className="px-5 py-3 flex items-center justify-between bg-[#F8FAFC]">
                   <dt className="text-xs text-[#667085]">
                     {lang === 'am' ? 'Online ሰራተኞች' : 'Online Field Workers'}
@@ -660,6 +725,26 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
             </section>
           </div>
         </div>
+      )}
+
+      {/* Section: Daily Attendance Roll Call */}
+      {section === 'attendance' && (
+        <ManagerAttendancePanel
+          lang={lang}
+          officeStaffList={officeStaffList}
+          attendance={attendance}
+          workers={workers}
+          busyId={busyId}
+          onSaveManagerNote={handleSaveAttendanceManagerNote}
+          onSendDirectiveToStaff={(staffId, defaultTitle) => {
+            setTargetStaffId(staffId);
+            setNoteDept('all');
+            setNoteTitle(defaultTitle);
+            setSection('directives');
+            setFeedback(null);
+          }}
+          onOpenAreas={() => setSection('areas')}
+        />
       )}
 
       {/* Section: Office Staff Supervision & Performance Scorecards */}

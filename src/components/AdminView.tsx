@@ -14,21 +14,29 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { Translations } from '../i18n';
 import { AdminOfficeStaffPanel } from './AdminOfficeStaffPanel';
+import { checkEmailVerificationProof, EmailVerificationField } from './EmailVerificationField';
 import { KasMarketIntegrationPanel } from './KasMarketIntegrationPanel';
 import { LocationWorkerDirectory } from './LocationWorkerDirectory';
 import { LocationZonePicker } from './LocationZonePicker';
 import { formatZoneDisplay } from '../lib/addisAbaba';
+import {
+  findDuplicatePaymentByRef,
+  isReferenceRequired,
+  normalizeReceiptRefKey,
+} from '../lib/financeSecurity';
 import {
   computeDepartmentKpis,
   DEPARTMENT_CONFIGS,
@@ -114,6 +122,8 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
   const [regPhone, setRegPhone] = useState('');
   const [regRole, setRegRole] = useState<WorkerRole>('delivery');
   const [regZone, setRegZone] = useState('');
+  const [regVerifiedEmail, setRegVerifiedEmail] = useState('');
+  const [regProofToken, setRegProofToken] = useState('');
   const [savingReg, setSavingReg] = useState(false);
   const [regNotes, setRegNotes] = useState<Record<string, string>>({});
 
@@ -421,34 +431,122 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
     if (!user) return;
     const target = workers.find((w) => w.workerId === payWorkerId);
     const amount = clampNumber(Number(payAmount || 0), 0, FIELD_LIMITS.paymentAmountMax);
-    if (!target || amount <= 0 || !payPeriod.trim()) return;
+    const cleanedRef = clampText(payRef.trim(), FIELD_LIMITS.reference);
+    const cleanedPeriod = clampText(payPeriod.trim(), FIELD_LIMITS.periodLabel);
+    const cleanedNote = clampText(payNote.trim(), FIELD_LIMITS.adminNote);
+    if (!target || amount <= 0 || !cleanedPeriod) return;
+
+    if (isReferenceRequired(payMethod) && cleanedRef.length < 3) {
+      setFeedback(
+        lang === 'am'
+          ? 'ለቴሌብር፣ CBE ብር እና ባንክ ማስተላለፍ የደረሰኝ ቁጥር (ቢያንስ 3 ፊደላት) መግባት አለበት።'
+          : 'A receipt reference (min 3 characters) is required for electronic payments.'
+      );
+      return;
+    }
+
+    const refKey = normalizeReceiptRefKey(cleanedRef);
+    if (isReferenceRequired(payMethod) && !refKey) {
+      setFeedback(
+        lang === 'am'
+          ? 'የደረሰኝ ቁጥሩ ቢያንስ 3 ፊደላት ወይም ቁጥሮች መያዝ አለበት።'
+          : 'Receipt reference must contain at least 3 alphanumeric characters.'
+      );
+      return;
+    }
+
+    const adminName = clampText(user.displayName || user.email || 'Admin', FIELD_LIMITS.displayName);
 
     setSavingPayment(true);
     setFeedback(null);
     try {
+      const localDup = refKey ? findDuplicatePaymentByRef(payments, cleanedRef) : null;
+      if (localDup) {
+        setFeedback(
+          lang === 'am'
+            ? `ድግግሞሽ ተከለከለ! ይህ የደረሰኝ ቁጥር (${cleanedRef}) ቀድሞ ለ${localDup.workerName} ተጠቅሟል።`
+            : `Duplicate blocked! Receipt ref (${cleanedRef}) was already used for ${localDup.workerName}.`
+        );
+        return;
+      }
+
+      if (refKey) {
+        const lockSnap = await getDoc(doc(db, 'paymentRefs', refKey));
+        if (lockSnap.exists()) {
+          setFeedback(
+            lang === 'am'
+              ? `ድግግሞሽ ተከለከለ! የደረሰኝ ቁጥር (${cleanedRef}) ቀድሞ ተቆልፏል።`
+              : `Duplicate blocked! Receipt ref (${cleanedRef}) is already locked.`
+          );
+          return;
+        }
+      }
+
+      const effectiveStatus: 'paid' | 'processing' = payStatus === 'paid' ? 'paid' : 'processing';
       const ref = doc(collection(db, 'payments'));
-      await setDoc(ref, {
+      const auditRef = doc(collection(db, 'financeAuditLogs'));
+      const batch = writeBatch(db);
+
+      batch.set(ref, {
         paymentId: ref.id,
         workerId: target.workerId,
         workerName: clampText(target.displayName, FIELD_LIMITS.workerName),
         amountEtb: amount,
         method: payMethod,
-        reference: clampText(payRef, FIELD_LIMITS.reference),
-        periodLabel: clampText(payPeriod, FIELD_LIMITS.periodLabel),
-        note: clampText(payNote, FIELD_LIMITS.adminNote),
-        status: payStatus,
+        reference: cleanedRef,
+        periodLabel: cleanedPeriod,
+        note: cleanedNote,
+        status: effectiveStatus,
         recordedBy: user.uid,
+        recordedByName: adminName,
+        approvedBy: effectiveStatus === 'paid' ? user.uid : '',
+        approvedByName: effectiveStatus === 'paid' ? adminName : '',
+        rejectionReason: '',
+        editCount: 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      if (refKey) {
+        batch.set(doc(db, 'paymentRefs', refKey), {
+          refKey,
+          paymentId: ref.id,
+          workerId: target.workerId,
+          amountEtb: amount,
+          method: payMethod,
+          originalReference: cleanedRef,
+          createdBy: user.uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      batch.set(auditRef, {
+        auditId: auditRef.id,
+        paymentId: ref.id,
+        workerId: target.workerId,
+        workerName: clampText(target.displayName, FIELD_LIMITS.workerName),
+        action: 'payment_created',
+        actorId: user.uid,
+        actorName: adminName,
+        actorRole: 'admin',
+        previousAmountEtb: 0,
+        newAmountEtb: amount,
+        method: payMethod,
+        reference: cleanedRef,
+        reason: cleanedNote || (lang === 'am' ? 'በAdmin የተመዘገበ ክፍያ' : 'Payment recorded by Admin'),
+        createdAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+
       setPayAmount('');
       setPayRef('');
       setPayPeriod('');
       setPayNote('');
       setFeedback(
         lang === 'am'
-          ? `ክፍያው ለ${target.displayName} ተመዝግቧል።`
-          : `Payment recorded for ${target.displayName}.`
+          ? `ክፍያው ለ${target.displayName} ተመዝግቦ በኦዲት መዝገብ ተቆልፏል።`
+          : `Payment recorded for ${target.displayName} and logged to the audit trail.`
       );
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'payments');
@@ -458,12 +556,46 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
   }
 
   async function markPaymentPaid(paymentId: string) {
+    if (!user) return;
+    const target = payments.find((p) => p.paymentId === paymentId);
+    if (!target || target.status !== 'processing') return;
+    if (isReferenceRequired(target.method) && target.reference.trim().length < 3) {
+      setFeedback(
+        lang === 'am'
+          ? 'የኤሌክትሮኒክ ክፍያው የደረሰኝ ቁጥር ስለሌለው ማጽደቅ አይቻልም። እባክዎ በፋይናንስ ቢሮ መጀመሪያ ያስተካክሉት።'
+          : 'Cannot approve an electronic payment without a receipt reference. Edit it in Finance Office first.'
+      );
+      return;
+    }
+
+    const adminName = clampText(user.displayName || user.email || 'Admin', FIELD_LIMITS.displayName);
     setBusyId(paymentId);
     try {
-      await updateDoc(doc(db, 'payments', paymentId), {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'payments', paymentId), {
         status: 'paid',
+        approvedBy: user.uid,
+        approvedByName: adminName,
         updatedAt: serverTimestamp(),
       });
+      const auditRef = doc(collection(db, 'financeAuditLogs'));
+      batch.set(auditRef, {
+        auditId: auditRef.id,
+        paymentId: target.paymentId,
+        workerId: target.workerId,
+        workerName: target.workerName,
+        action: 'payment_approved',
+        actorId: user.uid,
+        actorName: adminName,
+        actorRole: 'admin',
+        previousAmountEtb: target.amountEtb,
+        newAmountEtb: target.amountEtb,
+        method: target.method,
+        reference: target.reference,
+        reason: lang === 'am' ? 'በAdmin ተረጋግጦ ጸድቋል' : 'Verified and approved by Admin',
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `payments/${paymentId}`);
     } finally {
@@ -635,14 +767,35 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
   async function handleRegisterWorkerDirect(e: FormEvent) {
     e.preventDefault();
     if (!user || !regName.trim() || !regEmail.trim()) return;
+    const normalizedEmail = regEmail.trim().toLowerCase();
+    if (regVerifiedEmail !== normalizedEmail || !regProofToken) {
+      setFeedback(
+        lang === 'am'
+          ? 'ምዝገባውን ከማጠናቀቅዎ በፊት እባክዎ ኢሜይሉን በ6 አሃዝ ኮድ ያረጋግጡ።'
+          : 'Please verify the email address with the 6-digit code before registering.'
+      );
+      return;
+    }
     setSavingReg(true);
     setFeedback(null);
     try {
+      const idToken = await user.getIdToken();
+      const proofOk = await checkEmailVerificationProof(idToken, normalizedEmail, regProofToken);
+      if (!proofOk) {
+        setRegVerifiedEmail('');
+        setRegProofToken('');
+        setFeedback(
+          lang === 'am'
+            ? 'የኢሜይል ማረጋገጫ ጊዜው አብቅቷል። እባክዎ አዲስ ኮድ ይላኩና ያረጋግጡ።'
+            : 'Email verification expired. Please request a new code and verify again.'
+        );
+        return;
+      }
       const ref = doc(collection(db, 'workerRegistrations'));
       await setDoc(ref, {
         registrationId: ref.id,
         displayName: clampText(regName, FIELD_LIMITS.displayName),
-        email: clampText(regEmail.trim().toLowerCase(), FIELD_LIMITS.email),
+        email: clampText(normalizedEmail, FIELD_LIMITS.email),
         phone: clampText(regPhone, FIELD_LIMITS.phone),
         roleLabel: regRole,
         zone: clampText(regZone, FIELD_LIMITS.zone),
@@ -654,6 +807,8 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
           FIELD_LIMITS.displayName
         ),
         approvedBy: user.uid,
+        emailVerified: true,
+        emailVerifiedAt: serverTimestamp(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -661,6 +816,8 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
       setRegEmail('');
       setRegPhone('');
       setRegZone('');
+      setRegVerifiedEmail('');
+      setRegProofToken('');
       setFeedback(
         lang === 'am'
           ? 'ሰራተኛው ተመዝግቦ ጸድቋል። በGoogle ሲገባ አፑ በራሱ ይከፈትለታል።'
@@ -1085,7 +1242,15 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                 {pendingRegistrations.map((reg) => (
                   <div key={reg.registrationId} className="p-4 sm:p-5 space-y-3">
                     <div className="space-y-0.5">
-                      <div className="text-sm font-semibold text-[#101828]">{reg.displayName}</div>
+                      <div className="text-sm font-semibold text-[#101828] flex items-center gap-1.5 flex-wrap">
+                        <span>{reg.displayName}</span>
+                        {reg.emailVerified && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0F5132]">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            {lang === 'am' ? 'የተረጋገጠ ኢሜይል' : 'Email verified'}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-[#667085]">
                         {reg.email} · {t.roles[reg.roleLabel]}
                         {reg.phone ? ` · ${reg.phone}` : ''}
@@ -1426,7 +1591,7 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
               <UserPlus className="w-4 h-4 text-[#0F5132]" />
               <h3 className="text-sm font-semibold text-[#101828]">{t.registerWorkerTitle}</h3>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <input
                 type="text"
                 required
@@ -1434,15 +1599,6 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                 value={regName}
                 onChange={(e) => setRegName(e.target.value)}
                 placeholder={t.fullName}
-                className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
-              />
-              <input
-                type="email"
-                required
-                maxLength={FIELD_LIMITS.email}
-                value={regEmail}
-                onChange={(e) => setRegEmail(e.target.value)}
-                placeholder={t.registerWorkerEmail}
                 className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
               />
               <input
@@ -1464,7 +1620,28 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                   </option>
                 ))}
               </select>
-              <div className="sm:col-span-2 lg:col-span-4">
+              <div className="sm:col-span-2 lg:col-span-3">
+                <EmailVerificationField
+                  lang={lang}
+                  email={regEmail}
+                  onEmailChange={setRegEmail}
+                  recipientName={regName}
+                  verifiedEmail={regVerifiedEmail}
+                  proofToken={regProofToken}
+                  onVerified={(verified, token) => {
+                    setRegVerifiedEmail(verified);
+                    setRegProofToken(token);
+                  }}
+                  onReset={() => {
+                    setRegVerifiedEmail('');
+                    setRegProofToken('');
+                  }}
+                  accentClass="bg-[#0F5132] hover:bg-[#0B3E26]"
+                  compact
+                  placeholder={t.registerWorkerEmail}
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
                 <LocationZonePicker
                   lang={lang}
                   compact
@@ -1476,7 +1653,13 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={savingReg || !regName.trim() || !regEmail.trim()}
+                disabled={
+                  savingReg ||
+                  !regName.trim() ||
+                  !regEmail.trim() ||
+                  !regProofToken ||
+                  regVerifiedEmail !== regEmail.trim().toLowerCase()
+                }
                 className="min-h-[42px] px-5 rounded-xl bg-[#0F5132] hover:bg-[#0B3E26] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap"
               >
                 {savingReg ? t.saving : t.registerWorkerBtn}
@@ -2215,10 +2398,12 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.paymentReference}
+                  {t.paymentReference} {isReferenceRequired(payMethod) && <span className="text-[#B91C1C]">*</span>}
                 </label>
                 <input
                   type="text"
+                  required={isReferenceRequired(payMethod)}
+                  minLength={isReferenceRequired(payMethod) ? 3 : undefined}
                   maxLength={FIELD_LIMITS.reference}
                   value={payRef}
                   onChange={(e) => setPayRef(e.target.value)}
@@ -2272,7 +2457,11 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                     <div className="text-xs text-[#667085]">
                       <span
                         className={`font-semibold ${
-                          payment.status === 'paid' ? 'text-[#0F5132]' : 'text-[#B45309]'
+                          payment.status === 'paid'
+                            ? 'text-[#0F5132]'
+                            : payment.status === 'rejected'
+                              ? 'text-[#B91C1C]'
+                              : 'text-[#B45309]'
                         }`}
                       >
                         {t.paymentStatuses[payment.status]}
@@ -2289,9 +2478,19 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                       {formatTimestamp(payment.createdAt, lang)}
                       {payment.reference ? ` · ${payment.reference}` : ''}
                     </div>
+                    {payment.status === 'rejected' && payment.rejectionReason && (
+                      <div className="text-xs font-medium text-[#B91C1C]">
+                        {lang === 'am' ? 'ምክንያት፡ ' : 'Reason: '}
+                        {payment.rejectionReason}
+                      </div>
+                    )}
                   </div>
                   <div className="text-right shrink-0 space-y-1">
-                    <div className="text-sm font-bold text-[#0F5132] tabular-nums">
+                    <div
+                      className={`text-sm font-bold tabular-nums ${
+                        payment.status === 'rejected' ? 'line-through text-[#667085]' : 'text-[#0F5132]'
+                      }`}
+                    >
                       {formatEtb(payment.amountEtb, lang)}
                     </div>
                     {payment.status === 'processing' && (

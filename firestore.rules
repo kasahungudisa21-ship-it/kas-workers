@@ -103,7 +103,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'registrationId', 'displayName', 'email', 'phone', 'roleLabel',
           'zone', 'approvalStatus', 'adminNote', 'submittedBy',
-          'submittedByName', 'approvedBy', 'createdAt', 'updatedAt'
+          'submittedByName', 'approvedBy', 'emailVerified', 'emailVerifiedAt',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.registrationId) &&
         isValidId(data.submittedBy) &&
@@ -117,6 +118,8 @@ service cloud.firestore {
         data.submittedByName is string && data.submittedByName.size() >= 1 && data.submittedByName.size() <= 80 &&
         data.approvedBy is string && data.approvedBy.size() <= 128 &&
         (data.approvedBy == '' || isValidId(data.approvedBy)) &&
+        (!('emailVerified' in data) || data.emailVerified is bool) &&
+        (!('emailVerifiedAt' in data) || data.emailVerifiedAt == null || data.emailVerifiedAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -270,7 +273,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'paymentId', 'workerId', 'workerName', 'amountEtb', 'method',
           'reference', 'periodLabel', 'note', 'status', 'recordedBy',
-          'createdAt', 'updatedAt'
+          'recordedByName', 'approvedBy', 'approvedByName',
+          'rejectionReason', 'editCount', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.paymentId) &&
         isValidId(data.workerId) &&
@@ -281,9 +285,75 @@ service cloud.firestore {
         data.reference is string && data.reference.size() <= 80 &&
         data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 80 &&
         data.note is string && data.note.size() <= 300 &&
-        data.status in ['paid', 'processing'] &&
+        data.status in ['paid', 'processing', 'rejected'] &&
+        (!('recordedByName' in data) || (data.recordedByName is string && data.recordedByName.size() <= 80)) &&
+        (!('approvedBy' in data) || (data.approvedBy is string && (data.approvedBy == '' || isValidId(data.approvedBy)))) &&
+        (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 80)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300)) &&
+        (!('editCount' in data) || (data.editCount is number && data.editCount >= 0 && data.editCount <= 1000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function hasValidReceiptForMethod(data) {
+      return data.method == 'cash' || data.reference.size() >= 3;
+    }
+
+    function isValidPaymentRef(data) {
+      return data.keys().hasAll([
+          'refKey', 'paymentId', 'workerId', 'amountEtb',
+          'method', 'originalReference', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'refKey', 'paymentId', 'workerId', 'amountEtb',
+          'method', 'originalReference', 'createdBy', 'createdAt'
+        ]) &&
+        data.refKey is string &&
+        data.refKey.size() >= 3 &&
+        data.refKey.size() <= 80 &&
+        data.refKey.matches('^[A-Z0-9]+$') &&
+        isValidId(data.paymentId) &&
+        isValidId(data.workerId) &&
+        isValidId(data.createdBy) &&
+        data.amountEtb is number && data.amountEtb > 0 && data.amountEtb <= 5000000 &&
+        data.method in ['telebirr', 'cbe_birr', 'bank_transfer', 'cash'] &&
+        data.originalReference is string &&
+        data.originalReference.size() >= 3 &&
+        data.originalReference.size() <= 80 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFinanceAuditLog(data) {
+      return data.keys().hasAll([
+          'auditId', 'paymentId', 'workerId', 'workerName',
+          'action', 'actorId', 'actorName', 'actorRole',
+          'previousAmountEtb', 'newAmountEtb', 'method',
+          'reference', 'reason', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'auditId', 'paymentId', 'workerId', 'workerName',
+          'action', 'actorId', 'actorName', 'actorRole',
+          'previousAmountEtb', 'newAmountEtb', 'method',
+          'reference', 'reason', 'createdAt'
+        ]) &&
+        isValidId(data.auditId) &&
+        data.paymentId is string && data.paymentId.size() <= 128 &&
+        (data.paymentId == '' || isValidId(data.paymentId)) &&
+        isValidId(data.workerId) &&
+        isValidId(data.actorId) &&
+        data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 80 &&
+        data.action in [
+          'payment_created', 'payment_edited', 'payment_approved',
+          'payment_rejected', 'duplicate_blocked'
+        ] &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+        data.actorRole in ['admin', 'finance'] &&
+        data.previousAmountEtb is number && data.previousAmountEtb >= 0 && data.previousAmountEtb <= 5000000 &&
+        data.newAmountEtb is number && data.newAmountEtb >= 0 && data.newAmountEtb <= 5000000 &&
+        data.method in ['telebirr', 'cbe_birr', 'bank_transfer', 'cash'] &&
+        data.reference is string && data.reference.size() <= 80 &&
+        data.reason is string && data.reason.size() <= 300 &&
+        data.createdAt is timestamp;
     }
 
     function isValidOfficeStaff(data) {
@@ -298,6 +368,39 @@ service cloud.firestore {
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.email is string && data.email.size() <= 120 &&
         data.createdAt is timestamp;
+    }
+
+    function isValidAttendanceId(id) {
+      return id is string &&
+        id.size() > 10 &&
+        id.size() <= 140 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOfficeAttendance(data) {
+      return data.keys().hasAll([
+          'attendanceId', 'staffId', 'staffName', 'staffEmail',
+          'workDate', 'checkInAt', 'checkOutAt', 'status',
+          'note', 'managerNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'attendanceId', 'staffId', 'staffName', 'staffEmail',
+          'workDate', 'checkInAt', 'checkOutAt', 'status',
+          'note', 'managerNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidAttendanceId(data.attendanceId) &&
+        isValidId(data.staffId) &&
+        data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 80 &&
+        data.staffEmail is string && data.staffEmail.size() <= 120 &&
+        data.workDate is string && data.workDate.size() == 10 && data.workDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.attendanceId == data.staffId + '_' + data.workDate &&
+        data.checkInAt is timestamp &&
+        (data.checkOutAt == null || data.checkOutAt is timestamp) &&
+        data.status in ['checked_in', 'checked_out'] &&
+        data.note is string && data.note.size() <= 200 &&
+        data.managerNote is string && data.managerNote.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidManager(data) {
@@ -527,6 +630,62 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
+    // /officeAttendance/{attendanceId}
+    // Server-timestamped daily clock-in / clock-out for Office Staff.
+    // - Deterministic ID: {staffId}_{YYYY-MM-DD} prevents duplicate daily entries.
+    // - checkInAt & checkOutAt MUST equal request.time (no backdating/forging).
+    // - Clock-out is irreversible; deletion is forbidden.
+    // ------------------------------------------------------------------
+    match /officeAttendance/{attendanceId} {
+      allow get: if isValidAttendanceId(attendanceId) && isStaffOrHigher() && (
+        isManagerOrAdmin() ||
+        (isOfficeStaff() && attendanceId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+      );
+      allow list: if isManagerOrAdmin() || (isOfficeStaff() && existing().staffId == request.auth.uid);
+
+      allow create: if (isOfficeStaff() || isAdmin()) &&
+        isValidAttendanceId(attendanceId) &&
+        isValidOfficeAttendance(incoming()) &&
+        incoming().attendanceId == attendanceId &&
+        incoming().staffId == request.auth.uid &&
+        incoming().status == 'checked_in' &&
+        incoming().checkInAt == request.time &&
+        incoming().checkOutAt == null &&
+        incoming().managerNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidAttendanceId(attendanceId) &&
+        isValidOfficeAttendance(incoming()) &&
+        incoming().attendanceId == existing().attendanceId &&
+        incoming().staffId == existing().staffId &&
+        incoming().workDate == existing().workDate &&
+        incoming().checkInAt == existing().checkInAt &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isOwner(existing().staffId) &&
+            (isOfficeStaff() || isAdmin()) &&
+            existing().status == 'checked_in' &&
+            existing().checkOutAt == null &&
+            incoming().status == 'checked_out' &&
+            incoming().checkOutAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'checkOutAt', 'note', 'updatedAt'
+            ])
+          ) ||
+          (
+            isManagerOrAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'managerNote', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
     // /workerRegistrations/{registrationId}
     // Office Staff submits as 'pending'; ONLY Admin can approve/reject.
     // ------------------------------------------------------------------
@@ -730,7 +889,12 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     // /payments/{paymentId}
     // RESTRICTED STRICTLY TO FINANCE OFFICE & ADMIN ONLY.
-    // Finance Staff creates/edits 'processing' records; ONLY Admin marks 'paid' or deletes.
+    // Anti-fraud controls:
+    // - Non-cash payments require a transaction reference (>= 3 chars).
+    // - Finance Staff can only create/edit 'processing' records.
+    // - ONLY Admin can approve ('paid') or reject ('rejected' with reason).
+    // - Paid and rejected records are TERMINAL IMMUTABLE (no edits/reverts).
+    // - ZERO DELETION allowed for anyone (records can never vanish).
     // ------------------------------------------------------------------
     match /payments/{paymentId} {
       allow get: if isValidId(paymentId) && isFinanceOrAdmin();
@@ -739,18 +903,33 @@ service cloud.firestore {
       allow create: if isFinanceOrAdmin() &&
         isValidId(paymentId) &&
         isValidPayment(incoming()) &&
+        hasValidReceiptForMethod(incoming()) &&
         incoming().paymentId == paymentId &&
         incoming().recordedBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/workers/$(incoming().workerId)) && (
-          isAdmin() ||
-          (isFinanceStaff() && incoming().status == 'processing')
+        exists(/databases/$(database)/documents/workers/$(incoming().workerId)) &&
+        (!('rejectionReason' in incoming()) || incoming().rejectionReason == '') && (
+          (
+            isAdmin() &&
+            incoming().status in ['processing', 'paid'] &&
+            (
+              incoming().status == 'processing'
+                ? (!('approvedBy' in incoming()) || incoming().approvedBy == '')
+                : ('approvedBy' in incoming() && incoming().approvedBy == request.auth.uid)
+            )
+          ) ||
+          (
+            isFinanceStaff() &&
+            incoming().status == 'processing' &&
+            (!('approvedBy' in incoming()) || incoming().approvedBy == '')
+          )
         );
 
       allow update: if isFinanceOrAdmin() &&
         isValidId(paymentId) &&
         isValidPayment(incoming()) &&
+        existing().status == 'processing' &&
         incoming().paymentId == existing().paymentId &&
         incoming().workerId == existing().workerId &&
         incoming().recordedBy == existing().recordedBy &&
@@ -758,21 +937,91 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           (
             isAdmin() &&
+            incoming().status == 'paid' &&
+            hasValidReceiptForMethod(incoming()) &&
+            'approvedBy' in incoming() &&
+            incoming().approvedBy == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'amountEtb', 'method', 'reference', 'periodLabel', 'note', 'status', 'updatedAt'
+              'status', 'approvedBy', 'approvedByName', 'note', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().status == 'rejected' &&
+            'approvedBy' in incoming() &&
+            incoming().approvedBy == request.auth.uid &&
+            'rejectionReason' in incoming() &&
+            incoming().rejectionReason.size() >= 3 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvedBy', 'approvedByName', 'rejectionReason', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().status == 'processing' &&
+            hasValidReceiptForMethod(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'amountEtb', 'method', 'reference', 'periodLabel', 'note', 'editCount', 'updatedAt'
             ])
           ) ||
           (
             isFinanceStaff() &&
-            existing().status == 'processing' &&
             incoming().status == 'processing' &&
+            hasValidReceiptForMethod(incoming()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'amountEtb', 'method', 'reference', 'periodLabel', 'note', 'updatedAt'
+              'amountEtb', 'method', 'reference', 'periodLabel', 'note', 'editCount', 'updatedAt'
             ])
           )
         );
 
-      allow delete: if isAdmin() && isValidId(paymentId);
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /paymentRefs/{refKey}
+    // Immutable unique receipt lock preventing duplicate/double payments.
+    // ------------------------------------------------------------------
+    match /paymentRefs/{refKey} {
+      allow get: if isValidId(refKey) && isFinanceOrAdmin();
+      allow list: if isFinanceOrAdmin();
+
+      allow create: if isFinanceOrAdmin() &&
+        isValidId(refKey) &&
+        isValidPaymentRef(incoming()) &&
+        incoming().refKey == refKey &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        !exists(/databases/$(database)/documents/paymentRefs/$(refKey)) &&
+        existsAfter(/databases/$(database)/documents/payments/$(incoming().paymentId));
+
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // /financeAuditLogs/{auditId}
+    // Immutable append-only audit trail for all Finance & Admin payment actions.
+    // ------------------------------------------------------------------
+    match /financeAuditLogs/{auditId} {
+      allow get: if isValidId(auditId) && isFinanceOrAdmin();
+      allow list: if isFinanceOrAdmin();
+
+      allow create: if isFinanceOrAdmin() &&
+        isValidId(auditId) &&
+        isValidFinanceAuditLog(incoming()) &&
+        incoming().auditId == auditId &&
+        incoming().actorId == request.auth.uid &&
+        incoming().createdAt == request.time && (
+          (incoming().actorRole == 'admin' && isAdmin()) ||
+          (incoming().actorRole == 'finance' && isFinanceStaff() && !(incoming().action in ['payment_approved', 'payment_rejected']))
+        ) && (
+          incoming().action == 'duplicate_blocked' ||
+          (
+            incoming().paymentId != '' &&
+            existsAfter(/databases/$(database)/documents/payments/$(incoming().paymentId))
+          )
+        );
+
+      allow update, delete: if false;
     }
   }
 }

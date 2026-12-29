@@ -13,6 +13,7 @@ interface PendingApprovalViewProps {
   onChangeLang: (next: AppLanguage) => void;
   portal?: PortalRole;
   onSelectPortal?: (next: PortalRole) => void;
+  locked?: boolean;
 }
 
 export function PendingApprovalView({
@@ -21,6 +22,7 @@ export function PendingApprovalView({
   onChangeLang,
   portal = 'office',
   onSelectPortal,
+  locked = false,
 }: PendingApprovalViewProps) {
   const { user, signOut } = useAuth();
   const [copied, setCopied] = useState(false);
@@ -78,7 +80,7 @@ export function PendingApprovalView({
 
           <p className="text-sm text-[#475467] leading-relaxed">{cfg.deniedHint[lang]}</p>
 
-          {onSelectPortal && (
+          {!locked && onSelectPortal && (
             <div className="space-y-1.5">
               <span className="text-[11px] font-medium text-[#667085] block">
                 {lang === 'am' ? 'መግቢያ ዳሽቦርድ ቀይር' : 'Check another portal'}

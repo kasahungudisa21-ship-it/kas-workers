@@ -18,6 +18,7 @@ interface SignInViewProps {
   onChangeLang: (next: AppLanguage) => void;
   portal: PortalRole;
   onSelectPortal: (next: PortalRole) => void;
+  locked?: boolean;
 }
 
 export function SignInView({
@@ -26,6 +27,7 @@ export function SignInView({
   onChangeLang,
   portal,
   onSelectPortal,
+  locked = false,
 }: SignInViewProps) {
   const { signInWithGoogle, signingIn, authError } = useAuth();
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -65,44 +67,46 @@ export function SignInView({
       </header>
 
       <main className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 gap-4">
-        <div className="w-full max-w-4xl space-y-2">
-          <p className="text-xs font-medium text-[#667085] px-1">
-            {lang === 'am'
-              ? 'የሚገቡበትን ዳሽቦርድ መግቢያ ይምረጡ'
-              : 'Choose your dashboard sign-in portal'}
-          </p>
-          <div
-            className="grid grid-cols-2 sm:grid-cols-4 gap-2"
-            role="tablist"
-            aria-label={lang === 'am' ? 'የዳሽቦርድ መግቢያዎች' : 'Dashboard portals'}
-          >
-            {PORTAL_ORDER.map((roleKey) => {
-              const item = PORTAL_CONFIGS[roleKey];
-              const Icon = item.icon;
-              const isSelected = roleKey === portal;
-              return (
-                <button
-                  key={roleKey}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => {
-                    setCopiedUrl(false);
-                    onSelectPortal(roleKey);
-                  }}
-                  className={`min-h-[46px] px-3 rounded-xl border text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
-                    isSelected
-                      ? `${item.bgClass} text-white border-transparent`
-                      : 'bg-white text-[#344054] border-[#E4E7EC] hover:bg-[#F2F4F7] hover:text-[#101828]'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.shortLabel[lang]}</span>
-                </button>
-              );
-            })}
+        {!locked && (
+          <div className="w-full max-w-4xl space-y-2">
+            <p className="text-xs font-medium text-[#667085] px-1">
+              {lang === 'am'
+                ? 'የሚገቡበትን ዳሽቦርድ መግቢያ ይምረጡ'
+                : 'Choose your dashboard sign-in portal'}
+            </p>
+            <div
+              className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+              role="tablist"
+              aria-label={lang === 'am' ? 'የዳሽቦርድ መግቢያዎች' : 'Dashboard portals'}
+            >
+              {PORTAL_ORDER.map((roleKey) => {
+                const item = PORTAL_CONFIGS[roleKey];
+                const Icon = item.icon;
+                const isSelected = roleKey === portal;
+                return (
+                  <button
+                    key={roleKey}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      setCopiedUrl(false);
+                      onSelectPortal(roleKey);
+                    }}
+                    className={`min-h-[46px] px-3 rounded-xl border text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+                      isSelected
+                        ? `${item.bgClass} text-white border-transparent`
+                        : 'bg-white text-[#344054] border-[#E4E7EC] hover:bg-[#F2F4F7] hover:text-[#101828]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{item.shortLabel[lang]}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden">
           <div

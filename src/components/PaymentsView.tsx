@@ -99,7 +99,11 @@ export function PaymentsView({
                     <td className="py-3.5 px-4">
                       <span
                         className={`text-xs font-semibold ${
-                          payment.status === 'paid' ? 'text-[#0F5132]' : 'text-[#B45309]'
+                          payment.status === 'paid'
+                            ? 'text-[#0F5132]'
+                            : payment.status === 'rejected'
+                              ? 'text-[#B91C1C]'
+                              : 'text-[#B45309]'
                         }`}
                       >
                         {t.paymentStatuses[payment.status]}
@@ -125,7 +129,11 @@ export function PaymentsView({
                   <div className="text-xs text-[#667085] flex flex-wrap items-center gap-1.5">
                     <span
                       className={`font-semibold ${
-                        payment.status === 'paid' ? 'text-[#0F5132]' : 'text-[#B45309]'
+                        payment.status === 'paid'
+                          ? 'text-[#0F5132]'
+                          : payment.status === 'rejected'
+                            ? 'text-[#B91C1C]'
+                            : 'text-[#B45309]'
                       }`}
                     >
                       {t.paymentStatuses[payment.status]}

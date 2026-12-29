@@ -20,6 +20,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -39,8 +40,13 @@ import {
   getInitials,
   todayIsoDate,
 } from '../lib/format';
+import { checkEmailVerificationProof, EmailVerificationField } from './EmailVerificationField';
 import { LocationWorkerDirectory } from './LocationWorkerDirectory';
 import { LocationZonePicker } from './LocationZonePicker';
+import {
+  OfficeAttendanceBar,
+  OfficeAttendanceHistoryView,
+} from './OfficeAttendancePanel';
 import {
   FIELD_LIMITS,
   JOB_CATEGORIES,
@@ -49,6 +55,7 @@ import {
   type JobCategory,
   type JobRecord,
   type ManagerNoteRecord,
+  type OfficeAttendanceRecord,
   type OfficeNoticeRecord,
   type WorkDepartment,
   type WorkLogRecord,
@@ -62,7 +69,7 @@ interface OfficeDashboardViewProps {
   lang: AppLanguage;
 }
 
-type OfficeSection = 'command' | 'dispatch' | 'review' | 'roster' | 'notices';
+type OfficeSection = 'command' | 'attendance' | 'dispatch' | 'review' | 'roster' | 'notices';
 
 function sortByCreatedDesc<T extends { createdAt: { toMillis?: () => number } | null }>(
   items: T[]
@@ -108,6 +115,8 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
   const [workLogs, setWorkLogs] = useState<WorkLogRecord[]>([]);
   const [notices, setNotices] = useState<OfficeNoticeRecord[]>([]);
   const [managerNotes, setManagerNotes] = useState<ManagerNoteRecord[]>([]);
+  const [myAttendance, setMyAttendance] = useState<OfficeAttendanceRecord[]>([]);
+  const [attendanceBusy, setAttendanceBusy] = useState(false);
 
   // Dispatch form
   const [jobWorkerId, setJobWorkerId] = useState('');
@@ -136,6 +145,8 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
   const [regPhone, setRegPhone] = useState('');
   const [regRole, setRegRole] = useState<WorkerRole>('delivery');
   const [regZone, setRegZone] = useState('');
+  const [regVerifiedEmail, setRegVerifiedEmail] = useState('');
+  const [regProofToken, setRegProofToken] = useState('');
   const [savingReg, setSavingReg] = useState(false);
 
   // Notice form
@@ -191,6 +202,21 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       (error) => handleFirestoreError(error, OperationType.LIST, 'managerNotes')
     );
 
+    const unsubMyAttendance = onSnapshot(
+      query(
+        collection(db, 'officeAttendance'),
+        where('staffId', '==', user.uid),
+        limit(60)
+      ),
+      (snap) => {
+        const rows = snap.docs
+          .map((d) => d.data() as OfficeAttendanceRecord)
+          .sort((a, b) => b.workDate.localeCompare(a.workDate));
+        setMyAttendance(rows);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'officeAttendance')
+    );
+
     return () => {
       unsubWorkers();
       unsubJobs();
@@ -198,8 +224,85 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       unsubNotices();
       unsubRegistrations();
       unsubManagerNotes();
+      unsubMyAttendance();
     };
   }, [authReady, canAccessOffice, user]);
+
+  const todayDate = todayIsoDate();
+  const todayAttendance = useMemo(
+    () => myAttendance.find((r) => r.workDate === todayDate) ?? null,
+    [myAttendance, todayDate]
+  );
+
+  async function handleOfficeCheckIn(noteRaw: string) {
+    if (!user || todayAttendance) return;
+    const workDate = todayIsoDate();
+    const attendanceId = `${user.uid}_${workDate}`;
+    const staffName = clampText(
+      worker?.displayName || user.displayName || user.email?.split('@')[0] || 'Office Staff',
+      FIELD_LIMITS.displayName
+    );
+    setAttendanceBusy(true);
+    setFeedback(null);
+    try {
+      await setDoc(doc(db, 'officeAttendance', attendanceId), {
+        attendanceId,
+        staffId: user.uid,
+        staffName,
+        staffEmail: clampText(user.email || '', FIELD_LIMITS.email),
+        workDate,
+        checkInAt: serverTimestamp(),
+        checkOutAt: null,
+        status: 'checked_in',
+        note: clampText(noteRaw, 200),
+        managerNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback(
+        lang === 'am'
+          ? 'መግባትዎ ተረጋግጧል! የመግቢያ ሰዓትዎ በሰርቨር ተመዝግቧል።'
+          : 'Check-in confirmed! Your arrival time has been recorded.'
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `officeAttendance/${attendanceId}`);
+    } finally {
+      setAttendanceBusy(false);
+    }
+  }
+
+  async function handleOfficeCheckOut(noteRaw: string) {
+    if (!user || !todayAttendance || todayAttendance.status !== 'checked_in') return;
+    const mergedNote = clampText(
+      noteRaw.trim()
+        ? [todayAttendance.note, noteRaw.trim()].filter(Boolean).join(' | ')
+        : todayAttendance.note,
+      200
+    );
+    setAttendanceBusy(true);
+    setFeedback(null);
+    try {
+      await updateDoc(doc(db, 'officeAttendance', todayAttendance.attendanceId), {
+        status: 'checked_out',
+        checkOutAt: serverTimestamp(),
+        note: mergedNote,
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback(
+        lang === 'am'
+          ? 'መውጣትዎ ተረጋግጧል! የዛሬ የስራ ቆይታዎ ተመዝግቧል።'
+          : 'Check-out confirmed! Your shift duration has been recorded.'
+      );
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.UPDATE,
+        `officeAttendance/${todayAttendance.attendanceId}`
+      );
+    } finally {
+      setAttendanceBusy(false);
+    }
+  }
 
   const activeDirectives = useMemo(() => {
     if (!user) return [];
@@ -455,14 +558,35 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
   async function handleSubmitRegistration(e: FormEvent) {
     e.preventDefault();
     if (!user || !regName.trim() || !regEmail.trim()) return;
+    const normalizedEmail = regEmail.trim().toLowerCase();
+    if (regVerifiedEmail !== normalizedEmail || !regProofToken) {
+      setFeedback(
+        lang === 'am'
+          ? 'ምዝገባውን ከማጠናቀቅዎ በፊት እባክዎ ኢሜይሉን በ6 አሃዝ ኮድ ያረጋግጡ።'
+          : 'Please verify the email address with the 6-digit code before submitting.'
+      );
+      return;
+    }
     setSavingReg(true);
     setFeedback(null);
     try {
+      const idToken = await user.getIdToken();
+      const proofOk = await checkEmailVerificationProof(idToken, normalizedEmail, regProofToken);
+      if (!proofOk) {
+        setRegVerifiedEmail('');
+        setRegProofToken('');
+        setFeedback(
+          lang === 'am'
+            ? 'የኢሜይል ማረጋገጫ ጊዜው አብቅቷል። እባክዎ አዲስ ኮድ ይላኩና ያረጋግጡ።'
+            : 'Email verification expired. Please request a new code and verify again.'
+        );
+        return;
+      }
       const ref = doc(collection(db, 'workerRegistrations'));
       await setDoc(ref, {
         registrationId: ref.id,
         displayName: clampText(regName, FIELD_LIMITS.displayName),
-        email: clampText(regEmail.trim().toLowerCase(), FIELD_LIMITS.email),
+        email: clampText(normalizedEmail, FIELD_LIMITS.email),
         phone: clampText(regPhone, FIELD_LIMITS.phone),
         roleLabel: regRole,
         zone: clampText(regZone, FIELD_LIMITS.zone),
@@ -474,6 +598,8 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
           FIELD_LIMITS.displayName
         ),
         approvedBy: isAdmin ? user.uid : '',
+        emailVerified: true,
+        emailVerifiedAt: serverTimestamp(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -481,6 +607,8 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       setRegEmail('');
       setRegPhone('');
       setRegZone('');
+      setRegVerifiedEmail('');
+      setRegProofToken('');
       setFeedback(
         isAdmin
           ? lang === 'am'
@@ -612,6 +740,10 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
 
   const navButtons: { key: OfficeSection; label: string }[] = [
     { key: 'command', label: lang === 'am' ? 'መቆጣጠሪያ' : 'Command' },
+    {
+      key: 'attendance',
+      label: lang === 'am' ? 'መገኘት' : 'Attendance',
+    },
     { key: 'dispatch', label: lang === 'am' ? 'ስራ መላኪያ' : 'Dispatch' },
     {
       key: 'review',
@@ -683,6 +815,16 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
         </div>
       </section>
 
+      {/* Persistent Daily Clock-In / Clock-Out Bar */}
+      <OfficeAttendanceBar
+        lang={lang}
+        todayRecord={todayAttendance}
+        busy={attendanceBusy}
+        onCheckIn={handleOfficeCheckIn}
+        onCheckOut={handleOfficeCheckOut}
+        onOpenHistory={() => setSection('attendance')}
+      />
+
       {/* Live Manager Directives Inbox */}
       {activeDirectives.length > 0 && (
         <section className="bg-white border border-[#CBD5E1] rounded-2xl overflow-hidden">
@@ -747,7 +889,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       )}
 
       {/* Shared Department & Search Toolbar */}
-      {section !== 'command' && (
+      {section !== 'command' && section !== 'attendance' && (
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[#667085] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1409,20 +1551,24 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#344054] mb-1">
-                {t.registerWorkerEmail}
-              </label>
-              <input
-                type="email"
-                required
-                maxLength={FIELD_LIMITS.email}
-                value={regEmail}
-                onChange={(e) => setRegEmail(e.target.value)}
-                placeholder="worker@gmail.com"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D0D5DD] text-sm"
-              />
-            </div>
+            <EmailVerificationField
+              lang={lang}
+              label={t.registerWorkerEmail}
+              email={regEmail}
+              onEmailChange={setRegEmail}
+              recipientName={regName}
+              verifiedEmail={regVerifiedEmail}
+              proofToken={regProofToken}
+              onVerified={(verified, token) => {
+                setRegVerifiedEmail(verified);
+                setRegProofToken(token);
+              }}
+              onReset={() => {
+                setRegVerifiedEmail('');
+                setRegProofToken('');
+              }}
+              accentClass="bg-[#1E293B] hover:bg-[#0F172A]"
+            />
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -1469,7 +1615,13 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
 
             <button
               type="submit"
-              disabled={savingReg || !regName.trim() || !regEmail.trim()}
+              disabled={
+                savingReg ||
+                !regName.trim() ||
+                !regEmail.trim() ||
+                !regProofToken ||
+                regVerifiedEmail !== regEmail.trim().toLowerCase()
+              }
               className="w-full min-h-[48px] rounded-xl bg-[#1E293B] hover:bg-[#0F172A] disabled:opacity-60 text-white text-sm font-semibold whitespace-nowrap"
             >
               {savingReg ? t.saving : isAdmin ? t.registerWorkerBtn : t.submitForAdminApproval}
@@ -1650,8 +1802,14 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                   {registrations.map((reg) => (
                     <div key={reg.registrationId} className="p-4 flex items-start justify-between gap-3">
                       <div className="min-w-0 space-y-0.5">
-                        <div className="text-sm font-semibold text-[#101828] truncate">
-                          {reg.displayName}
+                        <div className="text-sm font-semibold text-[#101828] flex items-center gap-1.5 flex-wrap">
+                          <span className="truncate">{reg.displayName}</span>
+                          {reg.emailVerified && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0F5132]">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              {lang === 'am' ? 'የተረጋገጠ' : 'Verified'}
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-[#667085] truncate">
                           {reg.email} · {t.roles[reg.roleLabel]}
@@ -1816,6 +1974,11 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
             )}
           </section>
         </div>
+      )}
+
+      {/* Personal Attendance History */}
+      {section === 'attendance' && (
+        <OfficeAttendanceHistoryView lang={lang} records={myAttendance} />
       )}
     </div>
   );

@@ -48,6 +48,7 @@ function KasWorkersApp() {
     const saved = typeof window !== 'undefined' ? window.localStorage.getItem('kas_lang') : null;
     return saved === 'en' ? 'en' : 'am';
   });
+  const isLockedLink = isPortalRole(launchParams.tab);
   const [selectedPortal, setSelectedPortal] = useState<PortalRole>(() =>
     isPortalRole(launchParams.tab) ? launchParams.tab : 'admin'
   );
@@ -108,6 +109,11 @@ function KasWorkersApp() {
     setActiveTab(navItems[0].key);
   }, [canAccessApp, navItems, portalExplicitlyChosen, selectedPortal]);
 
+  // Restrict visible navigation strictly to the requested portal when opened via a direct role link
+  const visibleNavItems = isLockedLink
+    ? navItems.filter((item) => item.key === selectedPortal)
+    : navItems;
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#F6F7F8] flex items-center justify-center">
@@ -124,6 +130,7 @@ function KasWorkersApp() {
         onChangeLang={setLang}
         portal={selectedPortal}
         onSelectPortal={handleSelectPortal}
+        locked={isLockedLink}
       />
     );
   }
@@ -136,40 +143,43 @@ function KasWorkersApp() {
     );
   }
 
-  if (!canAccessApp || navItems.length === 0) {
+  if (!canAccessApp || visibleNavItems.length === 0) {
     return (
       <PendingApprovalView
         t={t}
         lang={lang}
         onChangeLang={setLang}
         portal={selectedPortal}
-        onSelectPortal={handleSelectPortal}
+        onSelectPortal={isLockedLink ? undefined : handleSelectPortal}
+        locked={isLockedLink}
       />
     );
   }
 
-  const currentTab: 'office' | 'manager' | 'finance' | 'admin' = navItems.some(
+  const currentTab: 'office' | 'manager' | 'finance' | 'admin' = visibleNavItems.some(
     (i) => i.key === activeTab
   )
     ? (activeTab as 'office' | 'manager' | 'finance' | 'admin')
-    : navItems[0].key;
+    : visibleNavItems[0].key;
 
   const displayName = worker?.displayName || user.displayName || user.email || 'Staff';
   const parentName = kasMarketSettings?.parentAppName || t.partOfKasMarket;
   const safeParentUrl = sanitizeHttpUrl(kasMarketSettings?.kasMarketUrl);
-  const roleCaption = isAdmin
-    ? 'Kas Market Admin'
-    : isFinanceStaff
-      ? lang === 'am'
-        ? 'ፋይናንስ ቢሮ'
-        : 'Finance Office'
-      : isManager
+  const roleCaption = isLockedLink
+    ? PORTAL_CONFIGS[selectedPortal].label[lang]
+    : isAdmin
+      ? 'Kas Market Admin'
+      : isFinanceStaff
         ? lang === 'am'
-          ? 'ማናጀር'
-          : 'Manager'
-        : lang === 'am'
-          ? 'የቢሮ ሰራተኛ'
-          : 'Office Staff';
+          ? 'ፋይናንስ ቢሮ'
+          : 'Finance Office'
+        : isManager
+          ? lang === 'am'
+            ? 'ማናጀር'
+            : 'Manager'
+          : lang === 'am'
+            ? 'የቢሮ ሰራተኛ'
+            : 'Office Staff';
 
   return (
     <div className="min-h-screen bg-[#F6F7F8] flex flex-col lg:flex-row">
@@ -197,7 +207,7 @@ function KasWorkersApp() {
                 <span className="truncate">{t.backToKasMarket}</span>
               </a>
             )}
-            {navItems.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = currentTab === item.key;
               return (
@@ -251,7 +261,7 @@ function KasWorkersApp() {
         {isEmbedded && (
           <div className="hidden lg:flex sticky top-0 z-30 h-14 px-6 bg-white/95 backdrop-blur-md border-b border-[#E4E7EC] items-center justify-between gap-4">
             <div className="flex items-center gap-1 overflow-x-auto">
-              {navItems.map((item) => {
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = currentTab === item.key;
                 return (
@@ -321,7 +331,7 @@ function KasWorkersApp() {
 
         <main
           className={`flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 lg:pb-10 ${
-            navItems.length > 1 ? 'pb-24' : 'pb-10'
+            visibleNavItems.length > 1 ? 'pb-24' : 'pb-10'
           }`}
         >
           {connectionState === 'offline' && (
@@ -330,7 +340,8 @@ function KasWorkersApp() {
             </div>
           )}
 
-          {portalExplicitlyChosen &&
+          {!isLockedLink &&
+            portalExplicitlyChosen &&
             !mismatchDismissed &&
             !navItems.some((item) => item.key === selectedPortal) && (
               <div className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-3">
@@ -364,21 +375,21 @@ function KasWorkersApp() {
       </div>
 
       {/* Mobile Bottom Tab Bar (shown when user has multiple role workspaces) */}
-      {navItems.length > 1 && (
+      {visibleNavItems.length > 1 && (
         <nav
           className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E7EC] pb-safe"
           aria-label="Primary navigation"
         >
           <div
             className={`grid ${
-              navItems.length >= 4
+              visibleNavItems.length >= 4
                 ? 'grid-cols-4'
-                : navItems.length === 3
+                : visibleNavItems.length === 3
                   ? 'grid-cols-3'
                   : 'grid-cols-2'
             } items-center h-16`}
           >
-            {navItems.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = currentTab === item.key;
               return (

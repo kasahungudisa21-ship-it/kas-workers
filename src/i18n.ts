@@ -493,6 +493,7 @@ const am: Translations = {
   paymentStatuses: {
     paid: 'ተከፍሏል',
     processing: 'በሂደት ላይ',
+    rejected: 'ውድቅ የተደረገ',
   },
 };
 
@@ -768,6 +769,7 @@ const en: Translations = {
   paymentStatuses: {
     paid: 'Paid',
     processing: 'Processing',
+    rejected: 'Rejected',
   },
 };
 

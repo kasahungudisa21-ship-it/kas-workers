@@ -86,3 +86,63 @@ export function sanitizeWorkerName(raw: string, fallback: string): string {
   const cleaned = clampText(raw, FIELD_LIMITS.displayName);
   return cleaned.length > 0 ? cleaned : clampText(fallback, FIELD_LIMITS.displayName) || 'Worker';
 }
+
+export function formatTimeOnly(
+  ts: Timestamp | null | undefined,
+  lang: AppLanguage
+): string {
+  if (!ts || typeof ts.toDate !== 'function') return '—';
+  const date = ts.toDate();
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat(lang === 'am' ? 'am-ET' : 'en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+export function formatClockNow(nowMs: number, lang: AppLanguage): string {
+  return new Intl.DateTimeFormat(lang === 'am' ? 'am-ET' : 'en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(new Date(nowMs));
+}
+
+export function getDurationMinutes(
+  checkIn: Timestamp | null | undefined,
+  checkOut: Timestamp | null | undefined,
+  nowMs: number = Date.now()
+): number {
+  if (!checkIn || typeof checkIn.toDate !== 'function') return 0;
+  const start = checkIn.toDate().getTime();
+  const end =
+    checkOut && typeof checkOut.toDate === 'function' ? checkOut.toDate().getTime() : nowMs;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
+  return Math.floor((end - start) / 60000);
+}
+
+export function formatDurationMinutes(minutes: number, lang: AppLanguage): string {
+  const safe = Math.max(0, Math.floor(minutes));
+  const hrs = Math.floor(safe / 60);
+  const mins = safe % 60;
+  if (lang === 'am') {
+    if (hrs === 0) return `${mins} ደቂቃ`;
+    if (mins === 0) return `${hrs} ሰዓት`;
+    return `${hrs} ሰ ${mins} ደ`;
+  }
+  if (hrs === 0) return `${mins}m`;
+  if (mins === 0) return `${hrs}h`;
+  return `${hrs}h ${mins}m`;
+}
+
+export function isLateCheckIn(
+  ts: Timestamp | null | undefined,
+  cutoffHour = 8,
+  cutoffMinute = 30
+): boolean {
+  if (!ts || typeof ts.toDate !== 'function') return false;
+  const date = ts.toDate();
+  if (Number.isNaN(date.getTime())) return false;
+  const mins = date.getHours() * 60 + date.getMinutes();
+  return mins > cutoffHour * 60 + cutoffMinute;
+}
