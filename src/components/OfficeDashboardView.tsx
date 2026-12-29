@@ -24,6 +24,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { Translations } from '../i18n';
+import { formatZoneDisplay } from '../lib/addisAbaba';
 import {
   computeDepartmentKpis,
   DEPARTMENT_CONFIGS,
@@ -38,6 +39,8 @@ import {
   getInitials,
   todayIsoDate,
 } from '../lib/format';
+import { LocationWorkerDirectory } from './LocationWorkerDirectory';
+import { LocationZonePicker } from './LocationZonePicker';
 import {
   FIELD_LIMITS,
   JOB_CATEGORIES,
@@ -97,6 +100,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [rosterViewMode, setRosterViewMode] = useState<'list' | 'areas'>('list');
 
   const [workers, setWorkers] = useState<WorkerProfile[]>([]);
   const [registrations, setRegistrations] = useState<WorkerRegistrationRecord[]>([]);
@@ -874,8 +878,45 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
 
       {/* 2. Dispatch Desk */}
       {section === 'dispatch' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-6">
+          <LocationWorkerDirectory
+            t={t}
+            lang={lang}
+            workers={workers}
+            deptFilter={deptFilter}
+            selectedWorkerId={jobWorkerId}
+            accentClass="bg-[#1E293B] hover:bg-[#0F172A]"
+            onSelectWorker={(chosen, canonicalLocation) => {
+              setJobWorkerId(chosen.workerId);
+              if (WORK_DEPARTMENTS.includes(chosen.roleLabel as WorkDepartment)) {
+                setJobCategory(chosen.roleLabel as JobCategory);
+              }
+              if (canonicalLocation) setJobLocation(canonicalLocation);
+              setFeedback(
+                lang === 'am'
+                  ? `${chosen.displayName}${canonicalLocation ? ` (${formatZoneDisplay(canonicalLocation, lang)})` : ''} ለስራ መላኪያ ተመርጧል።`
+                  : `${chosen.displayName}${canonicalLocation ? ` (${formatZoneDisplay(canonicalLocation, lang)})` : ''} selected for dispatch.`
+              );
+              document
+                .getElementById('office-dispatch-form')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
+            onSelectLocationOnly={(canonicalLocation) => {
+              setJobLocation(canonicalLocation);
+              setFeedback(
+                lang === 'am'
+                  ? `የስራ ቦታ፦ ${formatZoneDisplay(canonicalLocation, lang)} ተመርጧል።`
+                  : `Dispatch area set to ${formatZoneDisplay(canonicalLocation, lang)}.`
+              );
+              document
+                .getElementById('office-dispatch-form')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
+          />
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
+            id="office-dispatch-form"
             onSubmit={(e) => void handleDispatchJob(e)}
             className="lg:col-span-5 bg-white border border-[#E4E7EC] rounded-2xl p-5 space-y-4"
           >
@@ -942,30 +983,27 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.location}
-                </label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.location}
-                  value={jobLocation}
-                  onChange={(e) => setJobLocation(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.dueDate}
-                </label>
-                <input
-                  type="date"
-                  value={jobDueDate}
-                  onChange={(e) => setJobDueDate(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm tabular-nums"
-                />
-              </div>
+            <LocationZonePicker
+              lang={lang}
+              label={
+                lang === 'am'
+                  ? `${t.location} (ክፍለ ከተማ / ሰፈር)`
+                  : `${t.location} (Sub-city / Neighborhood)`
+              }
+              value={jobLocation}
+              onChange={setJobLocation}
+            />
+
+            <div>
+              <label className="block text-xs font-medium text-[#344054] mb-1.5">
+                {t.dueDate}
+              </label>
+              <input
+                type="date"
+                value={jobDueDate}
+                onChange={(e) => setJobDueDate(e.target.value)}
+                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm tabular-nums"
+              />
             </div>
 
             <div>
@@ -1030,7 +1068,9 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                         </div>
                         <div className="text-sm font-semibold text-[#101828] mt-0.5">{job.title}</div>
                         {job.location && (
-                          <div className="text-xs text-[#667085] mt-0.5">{job.location}</div>
+                          <div className="text-xs text-[#667085] mt-0.5">
+                            {formatZoneDisplay(job.location, lang)}
+                          </div>
                         )}
                         {job.workerNote && (
                           <div className="text-xs text-[#344054] mt-1">
@@ -1066,6 +1106,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
               })
             )}
           </section>
+          </div>
         </div>
       )}
 
@@ -1181,16 +1222,16 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#344054] mb-1">{t.location}</label>
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.location}
-                value={logLocation}
-                onChange={(e) => setLogLocation(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D0D5DD] text-sm"
-              />
-            </div>
+            <LocationZonePicker
+              lang={lang}
+              label={
+                lang === 'am'
+                  ? `${t.location} (ክፍለ ከተማ / ሰፈር)`
+                  : `${t.location} (Sub-city / Neighborhood)`
+              }
+              value={logLocation}
+              onChange={setLogLocation}
+            />
 
             <div>
               <label className="block text-xs font-medium text-[#344054] mb-1">{t.notes}</label>
@@ -1249,7 +1290,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                         </div>
                         <div className="text-xs text-[#667085] tabular-nums">
                           {log.quantity}x · {log.hoursWorked}h
-                          {log.location ? ` · ${log.location}` : ''}
+                          {log.location ? ` · ${formatZoneDisplay(log.location, lang)}` : ''}
                         </div>
                         {details.length > 0 && (
                           <div className={`text-xs rounded-lg px-2.5 py-1.5 inline-block border ${cfg.softBgClass} ${cfg.borderAccentClass} text-[#344054]`}>
@@ -1415,18 +1456,16 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#344054] mb-1">
-                {t.workZone}
-              </label>
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.zone}
-                value={regZone}
-                onChange={(e) => setRegZone(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D0D5DD] text-sm"
-              />
-            </div>
+            <LocationZonePicker
+              lang={lang}
+              label={
+                lang === 'am'
+                  ? `${t.workZone} (ክፍለ ከተማ / ሰፈር)`
+                  : `${t.workZone} (Sub-city / Neighborhood)`
+              }
+              value={regZone}
+              onChange={setRegZone}
+            />
 
             <button
               type="submit"
@@ -1438,23 +1477,80 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
           </form>
 
           <div className="lg:col-span-7 space-y-4">
-            <div className="flex items-center gap-1 p-1 bg-[#EAECF0] rounded-xl w-fit">
-              {(['all', 'online', 'offline'] as const).map((status) => (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 p-1 bg-[#EAECF0] rounded-xl w-fit">
+                {(['all', 'online', 'offline'] as const).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => setAvailabilityFilter(status)}
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap ${
+                      availabilityFilter === status
+                        ? 'bg-white text-[#101828] shadow-sm'
+                        : 'text-[#475467]'
+                    }`}
+                  >
+                    {status === 'all' ? t.all : status === 'online' ? t.online : t.offline}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1 p-1 bg-[#EAECF0] rounded-xl w-fit">
                 <button
-                  key={status}
                   type="button"
-                  onClick={() => setAvailabilityFilter(status)}
+                  onClick={() => setRosterViewMode('list')}
                   className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap ${
-                    availabilityFilter === status
+                    rosterViewMode === 'list'
                       ? 'bg-white text-[#101828] shadow-sm'
                       : 'text-[#475467]'
                   }`}
                 >
-                  {status === 'all' ? t.all : status === 'online' ? t.online : t.offline}
+                  {lang === 'am' ? 'ዝርዝር' : 'List'}
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setRosterViewMode('areas')}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap ${
+                    rosterViewMode === 'areas'
+                      ? 'bg-white text-[#101828] shadow-sm'
+                      : 'text-[#475467]'
+                  }`}
+                >
+                  {lang === 'am' ? 'በአካባቢ (11)' : 'By Area (11)'}
+                </button>
+              </div>
             </div>
 
+            {rosterViewMode === 'areas' ? (
+              <LocationWorkerDirectory
+                t={t}
+                lang={lang}
+                workers={workers}
+                deptFilter={deptFilter}
+                selectedWorkerId={jobWorkerId}
+                accentClass="bg-[#1E293B] hover:bg-[#0F172A]"
+                onSelectWorker={(chosen, canonicalLocation) => {
+                  setJobWorkerId(chosen.workerId);
+                  if (WORK_DEPARTMENTS.includes(chosen.roleLabel as WorkDepartment)) {
+                    setJobCategory(chosen.roleLabel as JobCategory);
+                  }
+                  if (canonicalLocation) setJobLocation(canonicalLocation);
+                  setSection('dispatch');
+                  setFeedback(
+                    lang === 'am'
+                      ? `${chosen.displayName}${canonicalLocation ? ` (${formatZoneDisplay(canonicalLocation, lang)})` : ''} ለስራ መላኪያ ተመርጧል።`
+                      : `${chosen.displayName}${canonicalLocation ? ` (${formatZoneDisplay(canonicalLocation, lang)})` : ''} selected for dispatch.`
+                  );
+                }}
+                onSelectLocationOnly={(canonicalLocation) => {
+                  setRegZone(canonicalLocation);
+                  setFeedback(
+                    lang === 'am'
+                      ? `የምዝገባ ቦታ፦ ${formatZoneDisplay(canonicalLocation, lang)} ተመርጧል።`
+                      : `Registration area set to ${formatZoneDisplay(canonicalLocation, lang)}.`
+                  );
+                }}
+              />
+            ) : (
             <section className="bg-white border border-[#E4E7EC] rounded-2xl divide-y divide-[#F2F4F7]">
               {filteredWorkers.length === 0 ? (
                 <div className="p-8 text-sm text-[#667085] text-center">{t.noWorkersYet}</div>
@@ -1498,7 +1594,8 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                             </span>
                           </div>
                           <div className="text-xs text-[#667085] truncate">
-                            {w.zone || '—'} · {formatRelativeTime(w.lastStatusChangeAt, lang)}
+                            {w.zone ? formatZoneDisplay(w.zone, lang) : '—'} ·{' '}
+                            {formatRelativeTime(w.lastStatusChangeAt, lang)}
                             {w.phone ? ` · ${w.phone}` : ''}
                           </div>
                         </div>
@@ -1542,6 +1639,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                 })
               )}
             </section>
+            )}
 
             {registrations.length > 0 && (
               <section className="bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden">
@@ -1557,7 +1655,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                         </div>
                         <div className="text-xs text-[#667085] truncate">
                           {reg.email} · {t.roles[reg.roleLabel]}
-                          {reg.zone ? ` · ${reg.zone}` : ''}
+                          {reg.zone ? ` · ${formatZoneDisplay(reg.zone, lang)}` : ''}
                         </div>
                         {reg.adminNote && (
                           <div className="text-xs text-[#475467]">

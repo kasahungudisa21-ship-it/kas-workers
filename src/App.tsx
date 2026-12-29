@@ -6,6 +6,7 @@ import {
   Eye,
   LogOut,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { AdminView } from './components/AdminView';
 import { FinanceDashboardView } from './components/FinanceDashboardView';
@@ -13,10 +14,12 @@ import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { ManagerDashboardView } from './components/ManagerDashboardView';
 import { OfficeDashboardView } from './components/OfficeDashboardView';
 import { PendingApprovalView } from './components/PendingApprovalView';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { SignInView } from './components/SignInView';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { getCopy } from './i18n';
 import { getInitials } from './lib/format';
+import { isPortalRole, PORTAL_CONFIGS, type PortalRole } from './lib/portals';
 import { readLaunchParams, sanitizeHttpUrl } from './lib/url';
 import type { ActiveTab, AppLanguage } from './types';
 
@@ -45,17 +48,31 @@ function KasWorkersApp() {
     const saved = typeof window !== 'undefined' ? window.localStorage.getItem('kas_lang') : null;
     return saved === 'en' ? 'en' : 'am';
   });
+  const [selectedPortal, setSelectedPortal] = useState<PortalRole>(() =>
+    isPortalRole(launchParams.tab) ? launchParams.tab : 'admin'
+  );
+  const [portalExplicitlyChosen, setPortalExplicitlyChosen] = useState(() =>
+    isPortalRole(launchParams.tab)
+  );
+  const [mismatchDismissed, setMismatchDismissed] = useState(false);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    if (
-      launchParams.tab === 'office' ||
-      launchParams.tab === 'manager' ||
-      launchParams.tab === 'finance' ||
-      launchParams.tab === 'admin'
-    ) {
+    if (isPortalRole(launchParams.tab)) {
       return launchParams.tab;
     }
     return 'office';
   });
+
+  function handleSelectPortal(next: PortalRole) {
+    setSelectedPortal(next);
+    setPortalExplicitlyChosen(true);
+    setMismatchDismissed(false);
+    if (typeof window !== 'undefined') {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('tab', next);
+      window.history.replaceState(null, '', nextUrl.toString());
+    }
+  }
 
   const t = useMemo(() => getCopy(lang), [lang]);
 
@@ -84,12 +101,12 @@ function KasWorkersApp() {
   // Set default tab strictly within the user's authorized workspaces
   useEffect(() => {
     if (!canAccessApp || navItems.length === 0) return;
-    if (launchParams.tab && navItems.some((item) => item.key === launchParams.tab)) {
-      setActiveTab(launchParams.tab);
+    if (portalExplicitlyChosen && navItems.some((item) => item.key === selectedPortal)) {
+      setActiveTab(selectedPortal);
       return;
     }
     setActiveTab(navItems[0].key);
-  }, [canAccessApp, navItems, launchParams.tab]);
+  }, [canAccessApp, navItems, portalExplicitlyChosen, selectedPortal]);
 
   if (!authReady) {
     return (
@@ -100,7 +117,15 @@ function KasWorkersApp() {
   }
 
   if (!user) {
-    return <SignInView t={t} lang={lang} onChangeLang={setLang} />;
+    return (
+      <SignInView
+        t={t}
+        lang={lang}
+        onChangeLang={setLang}
+        portal={selectedPortal}
+        onSelectPortal={handleSelectPortal}
+      />
+    );
   }
 
   if (accessState === 'loading') {
@@ -112,7 +137,15 @@ function KasWorkersApp() {
   }
 
   if (!canAccessApp || navItems.length === 0) {
-    return <PendingApprovalView t={t} lang={lang} onChangeLang={setLang} />;
+    return (
+      <PendingApprovalView
+        t={t}
+        lang={lang}
+        onChangeLang={setLang}
+        portal={selectedPortal}
+        onSelectPortal={handleSelectPortal}
+      />
+    );
   }
 
   const currentTab: 'office' | 'manager' | 'finance' | 'admin' = navItems.some(
@@ -197,6 +230,7 @@ function KasWorkersApp() {
             </div>
 
             <div className="space-y-2">
+              <PWAInstallButton lang={lang} variant="sidebar" />
               <LanguageSwitcher lang={lang} onChangeLang={setLang} fullWidth />
               <button
                 type="button"
@@ -236,6 +270,7 @@ function KasWorkersApp() {
               })}
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton lang={lang} variant="compact" />
               <LanguageSwitcher lang={lang} onChangeLang={setLang} compact />
               <button
                 type="button"
@@ -271,6 +306,7 @@ function KasWorkersApp() {
                 <ArrowLeft className="w-4 h-4" />
               </a>
             )}
+            <PWAInstallButton lang={lang} variant="compact" />
             <LanguageSwitcher lang={lang} onChangeLang={setLang} compact />
             <button
               type="button"
@@ -293,6 +329,24 @@ function KasWorkersApp() {
               {t.offlineWarning}
             </div>
           )}
+
+          {portalExplicitlyChosen &&
+            !mismatchDismissed &&
+            !navItems.some((item) => item.key === selectedPortal) && (
+              <div className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-3">
+                <p className="text-xs font-medium text-amber-900 leading-relaxed">
+                  {PORTAL_CONFIGS[selectedPortal].mismatchNotice[lang]}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setMismatchDismissed(true)}
+                  aria-label={lang === 'am' ? 'ዝጋ' : 'Dismiss'}
+                  className="min-h-[28px] min-w-[28px] rounded-lg text-amber-800 hover:bg-amber-100 inline-flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
           {currentTab === 'admin' && isAdmin && (
             <AdminView t={t} lang={lang} initialSection={launchParams.section} />

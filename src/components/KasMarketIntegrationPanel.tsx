@@ -74,7 +74,7 @@ export const kasWorkersDb = getFirestore(kasApp, '${FIRESTORE_DATABASE_ID}');
 
   const deepLinks = [
     {
-      label: lang === 'am' ? 'Admin መቆጣጠሪያ (ዋና)' : 'Admin Center',
+      label: lang === 'am' ? 'Admin መግቢያ (ቀጥታ ሊንክ)' : 'Admin Login (Direct)',
       url: `${origin}/?tab=admin`,
     },
     {
@@ -86,15 +86,15 @@ export const kasWorkersDb = getFirestore(kasApp, '${FIRESTORE_DATABASE_ID}');
       url: `${origin}/?tab=admin&section=workers`,
     },
     {
-      label: lang === 'am' ? 'የፋይናንስ ቢሮ (Finance)' : 'Finance Office Dashboard',
+      label: lang === 'am' ? 'የፋይናንስ ቢሮ መግቢያ (Finance)' : 'Finance Office Login (Direct)',
       url: `${origin}/?tab=finance`,
     },
     {
-      label: lang === 'am' ? 'የማናጀር መቆጣጠሪያ (Manager)' : 'Manager Dashboard',
+      label: lang === 'am' ? 'የማናጀር መግቢያ (Manager)' : 'Manager Login (Direct)',
       url: `${origin}/?tab=manager`,
     },
     {
-      label: lang === 'am' ? 'የቢሮ ሰራተኞች መግቢያ' : 'Office Desk',
+      label: lang === 'am' ? 'የቢሮ ሰራተኛ መግቢያ (Office)' : 'Office Staff Login (Direct)',
       url: `${origin}/?tab=office`,
     },
   ];

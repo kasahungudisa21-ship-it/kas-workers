@@ -28,11 +28,13 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { Translations } from '../i18n';
+import { formatZoneDisplay } from '../lib/addisAbaba';
 import {
   clampText,
   formatRelativeTime,
   getInitials,
 } from '../lib/format';
+import { LocationWorkerDirectory } from './LocationWorkerDirectory';
 import {
   WORK_DEPARTMENTS,
   type AppLanguage,
@@ -53,7 +55,7 @@ interface ManagerDashboardViewProps {
   lang: AppLanguage;
 }
 
-type ManagerSection = 'overview' | 'staff' | 'directives' | 'notices';
+type ManagerSection = 'overview' | 'staff' | 'areas' | 'directives' | 'notices';
 
 function sortByCreatedDesc<T extends { createdAt: { toMillis?: () => number } | null }>(
   items: T[]
@@ -395,6 +397,10 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
     {
       key: 'staff',
       label: `${lang === 'am' ? 'የቢሮ ሰራተኞች' : 'Office Staff'} (${totals.staffCount})`,
+    },
+    {
+      key: 'areas',
+      label: lang === 'am' ? 'አካባቢዎች (11)' : 'Areas (11)',
     },
     {
       key: 'directives',
@@ -825,6 +831,45 @@ export function ManagerDashboardView({ t, lang }: ManagerDashboardViewProps) {
             </div>
           )}
         </section>
+      )}
+
+      {/* Section: Addis Ababa Sub-cities, Neighborhoods & Nearby Workers (Oversight) */}
+      {section === 'areas' && (
+        <LocationWorkerDirectory
+          t={t}
+          lang={lang}
+          workers={workers}
+          accentClass="bg-[#0F172A] hover:bg-[#1E293B]"
+          actionLabel={lang === 'am' ? 'መመሪያ ላክ' : 'Directive'}
+          locationButtonLabel={lang === 'am' ? 'በቦታው መመሪያ' : 'Area note'}
+          onSelectWorker={(chosen, canonicalLocation) => {
+            const dept = WORK_DEPARTMENTS.includes(chosen.roleLabel as WorkDepartment)
+              ? (chosen.roleLabel as WorkDepartment)
+              : 'all';
+            const areaLabel = canonicalLocation
+              ? formatZoneDisplay(canonicalLocation, lang)
+              : '';
+            setTargetStaffId('all');
+            setNoteDept(dept);
+            setNoteTitle(
+              lang === 'am'
+                ? `ክትትል፦ ${chosen.displayName}${areaLabel ? ` (${areaLabel})` : ''}`
+                : `Follow-up: ${chosen.displayName}${areaLabel ? ` (${areaLabel})` : ''}`
+            );
+            setSection('directives');
+            setFeedback(null);
+          }}
+          onSelectLocationOnly={(canonicalLocation) => {
+            const areaLabel = formatZoneDisplay(canonicalLocation, lang);
+            setTargetStaffId('all');
+            setNoteDept('all');
+            setNoteTitle(
+              lang === 'am' ? `የአካባቢ ክትትል፦ ${areaLabel}` : `Area follow-up: ${areaLabel}`
+            );
+            setSection('directives');
+            setFeedback(null);
+          }}
+        />
       )}
 
       {/* Section: Manager Directives (managerNotes) */}

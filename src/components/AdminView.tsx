@@ -26,6 +26,9 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { Translations } from '../i18n';
 import { AdminOfficeStaffPanel } from './AdminOfficeStaffPanel';
 import { KasMarketIntegrationPanel } from './KasMarketIntegrationPanel';
+import { LocationWorkerDirectory } from './LocationWorkerDirectory';
+import { LocationZonePicker } from './LocationZonePicker';
+import { formatZoneDisplay } from '../lib/addisAbaba';
 import {
   computeDepartmentKpis,
   DEPARTMENT_CONFIGS,
@@ -126,6 +129,7 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
   const [editPhone, setEditPhone] = useState('');
   const [editRole, setEditRole] = useState<WorkerRole>('delivery');
   const [editZone, setEditZone] = useState('');
+  const [workerViewMode, setWorkerViewMode] = useState<'list' | 'areas'>('list');
   const [editApproval, setEditApproval] = useState<WorkerApprovalStatus>('approved');
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -1085,7 +1089,7 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                       <div className="text-xs text-[#667085]">
                         {reg.email} · {t.roles[reg.roleLabel]}
                         {reg.phone ? ` · ${reg.phone}` : ''}
-                        {reg.zone ? ` · ${reg.zone}` : ''}
+                        {reg.zone ? ` · ${formatZoneDisplay(reg.zone, lang)}` : ''}
                       </div>
                       <div className="text-[11px] text-[#667085]">
                         {lang === 'am' ? 'ያስገባው' : 'Submitted by'}: {reg.submittedByName} ·{' '}
@@ -1201,7 +1205,7 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                       <div className="text-xs text-[#667085] tabular-nums">
                         {job.workerName} · {t.categories[job.category]} ·{' '}
                         {formatEtb(job.payoutEtb, lang)}
-                        {job.location ? ` · ${job.location}` : ''}
+                        {job.location ? ` · ${formatZoneDisplay(job.location, lang)}` : ''}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -1422,7 +1426,7 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
               <UserPlus className="w-4 h-4 text-[#0F5132]" />
               <h3 className="text-sm font-semibold text-[#101828]">{t.registerWorkerTitle}</h3>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <input
                 type="text"
                 required
@@ -1460,14 +1464,14 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                   </option>
                 ))}
               </select>
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.zone}
-                value={regZone}
-                onChange={(e) => setRegZone(e.target.value)}
-                placeholder={t.workZone}
-                className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
-              />
+              <div className="sm:col-span-2 lg:col-span-4">
+                <LocationZonePicker
+                  lang={lang}
+                  compact
+                  value={regZone}
+                  onChange={setRegZone}
+                />
+              </div>
             </div>
             <div className="flex justify-end">
               <button
@@ -1590,18 +1594,65 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                 </button>
               ))}
             </div>
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-[#98A2B3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={workerSearch}
-                onChange={(e) => setWorkerSearch(e.target.value)}
-                placeholder={lang === 'am' ? 'ሰራተኛ ፈልግ (ስም፣ ስልክ፣ ዞን)...' : 'Search name, phone, zone...'}
-                className="w-full min-h-[38px] pl-9 pr-3 rounded-xl border border-[#D0D5DD] bg-white text-xs"
-              />
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="flex items-center gap-1 p-1 bg-[#EAECF0] rounded-xl shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setWorkerViewMode('list')}
+                  className={`min-h-[32px] px-2.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+                    workerViewMode === 'list'
+                      ? 'bg-white text-[#101828] shadow-sm'
+                      : 'text-[#475467]'
+                  }`}
+                >
+                  {lang === 'am' ? 'ዝርዝር' : 'List'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkerViewMode('areas')}
+                  className={`min-h-[32px] px-2.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+                    workerViewMode === 'areas'
+                      ? 'bg-white text-[#101828] shadow-sm'
+                      : 'text-[#475467]'
+                  }`}
+                >
+                  {lang === 'am' ? 'በአካባቢ' : 'Areas'}
+                </button>
+              </div>
+              <div className="relative flex-1 sm:w-60">
+                <Search className="w-4 h-4 text-[#98A2B3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={workerSearch}
+                  onChange={(e) => setWorkerSearch(e.target.value)}
+                  placeholder={lang === 'am' ? 'ሰራተኛ ፈልግ (ስም፣ ስልክ፣ ዞን)...' : 'Search name, phone, zone...'}
+                  className="w-full min-h-[38px] pl-9 pr-3 rounded-xl border border-[#D0D5DD] bg-white text-xs"
+                />
+              </div>
             </div>
           </div>
 
+          {workerViewMode === 'areas' ? (
+            <LocationWorkerDirectory
+              t={t}
+              lang={lang}
+              workers={workers}
+              deptFilter={deptFilter}
+              selectedWorkerId={jobWorkerId}
+              accentClass="bg-[#0F5132] hover:bg-[#0B3E26]"
+              onSelectWorker={(chosen, canonicalLocation) => {
+                setJobWorkerId(chosen.workerId);
+                if (WORK_DEPARTMENTS.includes(chosen.roleLabel as WorkDepartment)) {
+                  setJobCategory(chosen.roleLabel as JobCategory);
+                }
+                if (canonicalLocation) setJobLocation(canonicalLocation);
+                setSubtab('jobs');
+              }}
+              onSelectLocationOnly={(canonicalLocation) => {
+                setRegZone(canonicalLocation);
+              }}
+            />
+          ) : (
           <section className="bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden">
             {filteredWorkers.length === 0 ? (
               <div className="p-8 text-center space-y-1.5">
@@ -1625,7 +1676,7 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                       </div>
                       <div className="text-xs text-[#667085] truncate">
                         {t.roles[w.roleLabel]}
-                        {w.zone ? ` · ${w.zone}` : ''}
+                        {w.zone ? ` · ${formatZoneDisplay(w.zone, lang)}` : ''}
                         {w.phone ? ` · ${w.phone}` : ''}
                         {w.email ? ` · ${w.email}` : ''}
                       </div>
@@ -1710,13 +1761,41 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
               </div>
             )}
           </section>
+          )}
         </div>
       )}
 
       {/* Subtab: Assign & Manage Jobs */}
       {subtab === 'jobs' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-6">
+          <LocationWorkerDirectory
+            t={t}
+            lang={lang}
+            workers={workers}
+            deptFilter={deptFilter}
+            selectedWorkerId={jobWorkerId}
+            accentClass="bg-[#0F5132] hover:bg-[#0B3E26]"
+            onSelectWorker={(chosen, canonicalLocation) => {
+              setJobWorkerId(chosen.workerId);
+              if (WORK_DEPARTMENTS.includes(chosen.roleLabel as WorkDepartment)) {
+                setJobCategory(chosen.roleLabel as JobCategory);
+              }
+              if (canonicalLocation) setJobLocation(canonicalLocation);
+              document
+                .getElementById('admin-assign-job-form')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
+            onSelectLocationOnly={(canonicalLocation) => {
+              setJobLocation(canonicalLocation);
+              document
+                .getElementById('admin-assign-job-form')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
+          />
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
+            id="admin-assign-job-form"
             onSubmit={(e) => void handleAssignJob(e)}
             className="lg:col-span-5 bg-white border border-[#E4E7EC] rounded-2xl p-5 space-y-4"
           >
@@ -1796,30 +1875,27 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.location}
-                </label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.location}
-                  value={jobLocation}
-                  onChange={(e) => setJobLocation(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.dueDate}
-                </label>
-                <input
-                  type="date"
-                  value={jobDueDate}
-                  onChange={(e) => setJobDueDate(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm tabular-nums"
-                />
-              </div>
+            <LocationZonePicker
+              lang={lang}
+              label={
+                lang === 'am'
+                  ? `${t.location} (ክፍለ ከተማ / ሰፈር)`
+                  : `${t.location} (Sub-city / Neighborhood)`
+              }
+              value={jobLocation}
+              onChange={setJobLocation}
+            />
+
+            <div>
+              <label className="block text-xs font-medium text-[#344054] mb-1.5">
+                {t.dueDate}
+              </label>
+              <input
+                type="date"
+                value={jobDueDate}
+                onChange={(e) => setJobDueDate(e.target.value)}
+                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm tabular-nums"
+              />
             </div>
 
             <div>
@@ -1944,6 +2020,7 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
               )}
             </div>
           </section>
+          </div>
         </div>
       )}
 
@@ -1996,7 +2073,7 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                     </div>
                     <div className="text-xs text-[#667085] tabular-nums">
                       {t.categories[log.category]} · {log.quantity}x · {log.hoursWorked}h
-                      {log.location ? ` · ${log.location}` : ''}
+                      {log.location ? ` · ${formatZoneDisplay(log.location, lang)}` : ''}
                     </div>
                     {formatDetailEntries(log.category, log.details, lang).length > 0 && (
                       <div className="text-xs font-medium text-[#344054] bg-[#F6F7F8] rounded-lg px-2.5 py-1.5 inline-block">
@@ -2312,18 +2389,16 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1">
-                  {t.workZone}
-                </label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.zone}
-                  value={editZone}
-                  onChange={(e) => setEditZone(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D0D5DD] text-sm"
-                />
-              </div>
+              <LocationZonePicker
+                lang={lang}
+                label={
+                  lang === 'am'
+                    ? `${t.workZone} (ክፍለ ከተማ / ሰፈር)`
+                    : `${t.workZone} (Sub-city / Neighborhood)`
+                }
+                value={editZone}
+                onChange={setEditZone}
+              />
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
