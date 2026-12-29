@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Banknote,
   ClipboardList,
-  Globe,
+  Eye,
   LogOut,
   ShieldCheck,
 } from 'lucide-react';
 import { AdminView } from './components/AdminView';
+import { FinanceDashboardView } from './components/FinanceDashboardView';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
+import { ManagerDashboardView } from './components/ManagerDashboardView';
 import { OfficeDashboardView } from './components/OfficeDashboardView';
 import { PendingApprovalView } from './components/PendingApprovalView';
 import { SignInView } from './components/SignInView';
@@ -23,6 +27,9 @@ function KasWorkersApp() {
     kasMarketSettings,
     authReady,
     isAdmin,
+    isManager,
+    isFinanceStaff,
+    isOfficeStaff,
     canAccessApp,
     accessState,
     connectionState,
@@ -39,7 +46,14 @@ function KasWorkersApp() {
     return saved === 'en' ? 'en' : 'am';
   });
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    if (launchParams.tab === 'office' || launchParams.tab === 'admin') return launchParams.tab;
+    if (
+      launchParams.tab === 'office' ||
+      launchParams.tab === 'manager' ||
+      launchParams.tab === 'finance' ||
+      launchParams.tab === 'admin'
+    ) {
+      return launchParams.tab;
+    }
     return 'office';
   });
 
@@ -50,25 +64,32 @@ function KasWorkersApp() {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  // Default Admin to 'admin' unless ?tab=office was explicitly requested;
-  // lock non-Admin Office Staff strictly to 'office'.
-  useEffect(() => {
-    if (!canAccessApp) return;
-    if (isAdmin) {
-      if (launchParams.tab === 'office') {
-        setActiveTab('office');
-      } else {
-        setActiveTab((prev) => (prev === 'office' || prev === 'admin' ? prev : 'admin'));
-        if (!launchParams.tab) setActiveTab('admin');
-      }
-    } else {
-      setActiveTab('office');
-    }
-  }, [canAccessApp, isAdmin, launchParams.tab]);
+  const navItems: {
+    key: 'office' | 'manager' | 'finance' | 'admin';
+    label: string;
+    icon: typeof ClipboardList;
+  }[] = useMemo(() => {
+    const items: {
+      key: 'office' | 'manager' | 'finance' | 'admin';
+      label: string;
+      icon: typeof ClipboardList;
+    }[] = [];
+    if (isAdmin) items.push({ key: 'admin', label: t.tabs.admin, icon: ShieldCheck });
+    if (isAdmin || isFinanceStaff) items.push({ key: 'finance', label: t.tabs.finance, icon: Banknote });
+    if (isAdmin || isManager) items.push({ key: 'manager', label: t.tabs.manager, icon: Eye });
+    if (isAdmin || isOfficeStaff) items.push({ key: 'office', label: t.tabs.office, icon: ClipboardList });
+    return items;
+  }, [isAdmin, isFinanceStaff, isManager, isOfficeStaff, t]);
 
-  function toggleLang() {
-    setLang((prev) => (prev === 'am' ? 'en' : 'am'));
-  }
+  // Set default tab strictly within the user's authorized workspaces
+  useEffect(() => {
+    if (!canAccessApp || navItems.length === 0) return;
+    if (launchParams.tab && navItems.some((item) => item.key === launchParams.tab)) {
+      setActiveTab(launchParams.tab);
+      return;
+    }
+    setActiveTab(navItems[0].key);
+  }, [canAccessApp, navItems, launchParams.tab]);
 
   if (!authReady) {
     return (
@@ -79,7 +100,7 @@ function KasWorkersApp() {
   }
 
   if (!user) {
-    return <SignInView t={t} lang={lang} onToggleLang={toggleLang} />;
+    return <SignInView t={t} lang={lang} onChangeLang={setLang} />;
   }
 
   if (accessState === 'loading') {
@@ -90,28 +111,32 @@ function KasWorkersApp() {
     );
   }
 
-  if (!canAccessApp) {
-    return <PendingApprovalView t={t} lang={lang} onToggleLang={toggleLang} />;
+  if (!canAccessApp || navItems.length === 0) {
+    return <PendingApprovalView t={t} lang={lang} onChangeLang={setLang} />;
   }
 
-  const navItems: { key: 'office' | 'admin'; label: string; icon: typeof ClipboardList }[] = [
-    ...(isAdmin ? [{ key: 'admin' as const, label: t.tabs.admin, icon: ShieldCheck }] : []),
-    { key: 'office', label: t.tabs.office, icon: ClipboardList },
-  ];
-
-  const currentTab: 'office' | 'admin' =
-    isAdmin && activeTab === 'admin' ? 'admin' : 'office';
+  const currentTab: 'office' | 'manager' | 'finance' | 'admin' = navItems.some(
+    (i) => i.key === activeTab
+  )
+    ? (activeTab as 'office' | 'manager' | 'finance' | 'admin')
+    : navItems[0].key;
 
   const displayName = worker?.displayName || user.displayName || user.email || 'Staff';
   const parentName = kasMarketSettings?.parentAppName || t.partOfKasMarket;
   const safeParentUrl = sanitizeHttpUrl(kasMarketSettings?.kasMarketUrl);
   const roleCaption = isAdmin
-    ? lang === 'am'
-      ? 'Kas Market Admin'
-      : 'Kas Market Admin'
-    : lang === 'am'
-      ? 'የቢሮ ሰራተኛ'
-      : 'Office Staff';
+    ? 'Kas Market Admin'
+    : isFinanceStaff
+      ? lang === 'am'
+        ? 'ፋይናንስ ቢሮ'
+        : 'Finance Office'
+      : isManager
+        ? lang === 'am'
+          ? 'ማናጀር'
+          : 'Manager'
+        : lang === 'am'
+          ? 'የቢሮ ሰራተኛ'
+          : 'Office Staff';
 
   return (
     <div className="min-h-screen bg-[#F6F7F8] flex flex-col lg:flex-row">
@@ -171,19 +196,12 @@ function KasWorkersApp() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={toggleLang}
-                className="flex-1 min-h-[40px] px-3 rounded-xl border border-[#E4E7EC] text-xs font-medium text-[#475467] hover:bg-[#F6F7F8] inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                <span>{lang === 'am' ? 'EN' : 'አማ'}</span>
-              </button>
+            <div className="space-y-2">
+              <LanguageSwitcher lang={lang} onChangeLang={setLang} fullWidth />
               <button
                 type="button"
                 onClick={() => void signOut()}
-                className="flex-1 min-h-[40px] px-3 rounded-xl border border-[#E4E7EC] text-xs font-medium text-[#475467] hover:bg-red-50 hover:text-[#B91C1C] hover:border-red-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="w-full min-h-[40px] px-3 rounded-xl border border-[#E4E7EC] text-xs font-medium text-[#475467] hover:bg-red-50 hover:text-[#B91C1C] hover:border-red-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{t.signOut}</span>
@@ -217,14 +235,8 @@ function KasWorkersApp() {
                 );
               })}
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={toggleLang}
-                className="min-h-[36px] px-2.5 rounded-lg border border-[#E4E7EC] text-xs font-medium text-[#475467] hover:bg-[#F6F7F8]"
-              >
-                {lang === 'am' ? 'EN' : 'አማ'}
-              </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <LanguageSwitcher lang={lang} onChangeLang={setLang} compact />
               <button
                 type="button"
                 onClick={() => void signOut()}
@@ -259,14 +271,7 @@ function KasWorkersApp() {
                 <ArrowLeft className="w-4 h-4" />
               </a>
             )}
-            <button
-              type="button"
-              onClick={toggleLang}
-              aria-label="Language"
-              className="min-h-[40px] min-w-[40px] px-2 rounded-lg text-xs font-medium text-[#475467] hover:bg-[#F6F7F8] inline-flex items-center justify-center"
-            >
-              {lang === 'am' ? 'EN' : 'አማ'}
-            </button>
+            <LanguageSwitcher lang={lang} onChangeLang={setLang} compact />
             <button
               type="button"
               onClick={() => void signOut()}
@@ -292,17 +297,33 @@ function KasWorkersApp() {
           {currentTab === 'admin' && isAdmin && (
             <AdminView t={t} lang={lang} initialSection={launchParams.section} />
           )}
-          {currentTab === 'office' && <OfficeDashboardView t={t} lang={lang} />}
+          {currentTab === 'finance' && (isAdmin || isFinanceStaff) && (
+            <FinanceDashboardView t={t} lang={lang} />
+          )}
+          {currentTab === 'manager' && (isAdmin || isManager) && (
+            <ManagerDashboardView t={t} lang={lang} />
+          )}
+          {currentTab === 'office' && (isAdmin || isOfficeStaff) && (
+            <OfficeDashboardView t={t} lang={lang} />
+          )}
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar (only shown for Admin switching between Admin & Office) */}
+      {/* Mobile Bottom Tab Bar (shown when user has multiple role workspaces) */}
       {navItems.length > 1 && (
         <nav
           className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E7EC] pb-safe"
           aria-label="Primary navigation"
         >
-          <div className="grid grid-cols-2 items-center h-16">
+          <div
+            className={`grid ${
+              navItems.length >= 4
+                ? 'grid-cols-4'
+                : navItems.length === 3
+                  ? 'grid-cols-3'
+                  : 'grid-cols-2'
+            } items-center h-16`}
+          >
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = currentTab === item.key;

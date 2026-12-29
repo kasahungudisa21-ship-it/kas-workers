@@ -863,16 +863,41 @@ export function computeDepartmentKpis(
   jobs: JobRecord[],
   logs: WorkLogRecord[],
   payments: PaymentRecord[],
-  lang: AppLanguage
+  lang: AppLanguage,
+  includeMoney = true
 ): DepartmentKpi[] {
   const deptJobs = jobs.filter((j) => resolveDepartment(j.category) === dept);
   const deptLogs = logs.filter((l) => resolveDepartment(l.category) === dept);
   const activeJobs = deptJobs.filter((j) => j.status === 'assigned' || j.status === 'in_progress').length;
   const pendingLogs = deptLogs.filter((l) => l.status === 'pending').length;
-  const totalPaid = payments
-    .filter((p) => p.status === 'paid')
-    .reduce((sum, p) => sum + p.amountEtb, 0);
+  const totalPaid = includeMoney
+    ? payments.filter((p) => p.status === 'paid').reduce((sum, p) => sum + p.amountEtb, 0)
+    : 0;
   const totalQty = deptLogs.reduce((sum, l) => sum + (l.quantity || 0), 0);
+  const completedJobs = deptJobs.filter((j) => j.status === 'completed').length;
+
+  const fourthKpi: DepartmentKpi = includeMoney
+    ? {
+        label:
+          dept === 'house_rental' ||
+          dept === 'apartment' ||
+          dept === 'condominium' ||
+          dept === 'land' ||
+          dept === 'car_sales'
+            ? lang === 'am'
+              ? 'የተከፈለ ኮሚሽን'
+              : 'Paid Commission'
+            : lang === 'am'
+              ? 'የተከፈለ'
+              : 'Total Paid',
+        value: formatEtb(totalPaid, lang),
+        accent: true,
+      }
+    : {
+        label: lang === 'am' ? 'የተጠናቀቁ ስራዎች' : 'Completed Jobs',
+        value: String(completedJobs),
+        accent: true,
+      };
 
   switch (dept) {
     case 'delivery': {
@@ -881,7 +906,7 @@ export function computeDepartmentKpis(
         { label: lang === 'am' ? 'ጠቅላላ ማድረስ' : 'Total Drops', value: String(totalQty) },
         { label: lang === 'am' ? 'ጠቅላላ ርቀት' : 'Total Distance', value: `${totalKm.toLocaleString()} km` },
         { label: lang === 'am' ? 'ንቁ ትዕዛዞች' : 'Active Deliveries', value: String(activeJobs) },
-        { label: lang === 'am' ? 'የተከፈለ' : 'Total Paid', value: formatEtb(totalPaid, lang), accent: true },
+        fourthKpi,
       ];
     }
     case 'house_rental': {
@@ -890,7 +915,7 @@ export function computeDepartmentKpis(
         { label: lang === 'am' ? 'የታዩ ቤቶች' : 'Houses Handled', value: String(totalQty) },
         { label: lang === 'am' ? 'የተፈረሙ ውሎች' : 'Signed Leases', value: String(signedCount) },
         { label: lang === 'am' ? 'ግምገማ የሚጠብቁ' : 'Pending Review', value: String(pendingLogs) },
-        { label: lang === 'am' ? 'የተከፈለ ኮሚሽን' : 'Paid Commission', value: formatEtb(totalPaid, lang), accent: true },
+        fourthKpi,
       ];
     }
     case 'apartment': {
@@ -899,7 +924,7 @@ export function computeDepartmentKpis(
         { label: lang === 'am' ? 'አፓርትመንቶች' : 'Units Handled', value: String(totalQty) },
         { label: lang === 'am' ? 'ጠቅላላ ስፋት' : 'Logged Area', value: `${totalArea.toLocaleString()} m²` },
         { label: lang === 'am' ? 'ንቁ ስራዎች' : 'Active Tasks', value: String(activeJobs) },
-        { label: lang === 'am' ? 'የተከፈለ ኮሚሽን' : 'Paid Commission', value: formatEtb(totalPaid, lang), accent: true },
+        fourthKpi,
       ];
     }
     case 'condominium': {
@@ -908,7 +933,7 @@ export function computeDepartmentKpis(
         { label: lang === 'am' ? 'ኮንዶሚኒየም ቤቶች' : 'Units Logged', value: String(totalQty) },
         { label: lang === 'am' ? 'የሽያጭ ሂደቶች' : 'Sale Deals', value: String(salesCount) },
         { label: lang === 'am' ? 'ግምገማ የሚጠብቁ' : 'Pending Review', value: String(pendingLogs) },
-        { label: lang === 'am' ? 'የተከፈለ ኮሚሽን' : 'Paid Commission', value: formatEtb(totalPaid, lang), accent: true },
+        fourthKpi,
       ];
     }
     case 'land': {
@@ -917,16 +942,18 @@ export function computeDepartmentKpis(
         { label: lang === 'am' ? 'የተመረመሩ ቦታዎች' : 'Plots Handled', value: String(totalQty) },
         { label: lang === 'am' ? 'ጠቅላላ ስፋት' : 'Total Plot Area', value: `${totalSqm.toLocaleString()} m²` },
         { label: lang === 'am' ? 'ግምገማ የሚጠብቁ' : 'Pending Review', value: String(pendingLogs) },
-        { label: lang === 'am' ? 'የተከፈለ ኮሚሽን' : 'Paid Commission', value: formatEtb(totalPaid, lang), accent: true },
+        fourthKpi,
       ];
     }
     case 'product_sales': {
       const totalSalesEtb = deptLogs.reduce((sum, l) => sum + (l.details?.saleTotalEtb || 0), 0);
       return [
         { label: lang === 'am' ? 'የተሸጡ እቃዎች' : 'Units Sold', value: String(totalQty) },
-        { label: lang === 'am' ? 'ጠቅላላ ሽያጭ' : 'Sales Volume', value: formatEtb(totalSalesEtb, lang) },
+        includeMoney
+          ? { label: lang === 'am' ? 'ጠቅላላ ሽያጭ' : 'Sales Volume', value: formatEtb(totalSalesEtb, lang) }
+          : { label: lang === 'am' ? 'ንቁ ስራዎች' : 'Active Tasks', value: String(activeJobs) },
         { label: lang === 'am' ? 'ግምገማ የሚጠብቁ' : 'Pending Review', value: String(pendingLogs) },
-        { label: lang === 'am' ? 'የተከፈለ' : 'Total Paid', value: formatEtb(totalPaid, lang), accent: true },
+        fourthKpi,
       ];
     }
     case 'car_sales': {
@@ -936,9 +963,11 @@ export function computeDepartmentKpis(
       );
       return [
         { label: lang === 'am' ? 'መኪናዎች' : 'Vehicles Handled', value: String(totalQty) },
-        { label: lang === 'am' ? 'የዋጋ ድምር' : 'Listed Volume', value: formatEtb(totalDealsValue, lang) },
+        includeMoney
+          ? { label: lang === 'am' ? 'የዋጋ ድምር' : 'Listed Volume', value: formatEtb(totalDealsValue, lang) }
+          : { label: lang === 'am' ? 'ግምገማ የሚጠብቁ' : 'Pending Review', value: String(pendingLogs) },
         { label: lang === 'am' ? 'ንቁ ስራዎች' : 'Active Deals', value: String(activeJobs) },
-        { label: lang === 'am' ? 'የተከፈለ ኮሚሽን' : 'Paid Commission', value: formatEtb(totalPaid, lang), accent: true },
+        fourthKpi,
       ];
     }
     case 'car_rental': {
@@ -947,7 +976,7 @@ export function computeDepartmentKpis(
         { label: lang === 'am' ? 'የኪራይ ስራዎች' : 'Rentals Handled', value: String(totalQty) },
         { label: lang === 'am' ? 'ጠቅላላ ቀናት' : 'Rental Days', value: `${totalDays}` },
         { label: lang === 'am' ? 'ግምገማ የሚጠብቁ' : 'Pending Review', value: String(pendingLogs) },
-        { label: lang === 'am' ? 'የተከፈለ' : 'Total Paid', value: formatEtb(totalPaid, lang), accent: true },
+        fourthKpi,
       ];
     }
   }

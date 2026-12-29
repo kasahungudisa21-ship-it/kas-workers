@@ -23,6 +23,8 @@ export interface Translations {
     log: string;
     payments: string;
     office: string;
+    manager: string;
+    finance: string;
     admin: string;
   };
   online: string;
@@ -189,6 +191,28 @@ export interface Translations {
   invalidUidMsg: string;
   noDirectOfficeStaff: string;
   internalOnlyTag: string;
+  addManagerTitle: string;
+  addManagerDesc: string;
+  managerListTitle: string;
+  grantManagerAccess: string;
+  managerAdded: string;
+  managerRevoked: string;
+  noManagersYet: string;
+  directivesTitle: string;
+  sendDirective: string;
+  acknowledge: string;
+  markResolved: string;
+  priorityNormal: string;
+  priorityUrgent: string;
+  directiveSent: string;
+  directiveStatuses: Record<'open' | 'acknowledged' | 'resolved', string>;
+  addFinanceTitle: string;
+  addFinanceDesc: string;
+  grantFinanceAccess: string;
+  financeAdded: string;
+  financeRevoked: string;
+  noFinanceStaffYet: string;
+  financeOnlyMoneyNote: string;
   roles: Record<WorkerRole, string>;
   categories: Record<JobCategory, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -213,6 +237,8 @@ const am: Translations = {
     log: 'መመዝገቢያ',
     payments: 'ክፍያ',
     office: 'ቢሮ',
+    manager: 'ማናጀር',
+    finance: 'ፋይናንስ',
     admin: 'አስተዳዳሪ',
   },
   online: 'Online',
@@ -390,7 +416,35 @@ const am: Translations = {
   officeStaffRevoked: 'የቢሮ መቆጣጠሪያ ፈቃድ ተነስቷል።',
   invalidUidMsg: 'እባክዎ ትክክለኛ Access ID (UID) ያስገቡ (ፊደል፣ ቁጥር፣ _ ወይም - ብቻ)።',
   noDirectOfficeStaff: 'እስካሁን ፈቃድ የተሰጠው የቢሮ ሰራተኛ የለም።',
-  internalOnlyTag: 'Admin እና የቢሮ ሰራተኞች ብቻ',
+  internalOnlyTag: 'Admin፣ ማናጀር እና የቢሮ ሰራተኞች ብቻ',
+  addManagerTitle: 'ማናጀር (Manager) ፈቃድ ስጥ',
+  addManagerDesc:
+    'የማናጀሩን Access ID (UID) እዚህ በማስገባት የቢሮ ሰራተኞችን የመቆጣጠር እና መመሪያ የመላክ (Read-only + Directives) ፈቃድ ይስጡ።',
+  managerListTitle: 'ፈቃድ ያላቸው ማናጀሮች',
+  grantManagerAccess: 'የማናጀር ፈቃድ ስጥ',
+  managerAdded: 'የማናጀር ፈቃድ ተሰጥቷል።',
+  managerRevoked: 'የማናጀር ፈቃድ ተነስቷል።',
+  noManagersYet: 'እስካሁን ፈቃድ የተሰጠው ማናጀር የለም።',
+  directivesTitle: 'የማናጀር መመሪያዎች',
+  sendDirective: 'መመሪያ ላክ',
+  acknowledge: 'ተቀብያለሁ',
+  markResolved: 'ተፈጽሟል',
+  priorityNormal: 'መደበኛ',
+  priorityUrgent: 'አስቸኳይ',
+  directiveSent: 'መመሪያው ለቢሮ ሰራተኞች ተልኳል።',
+  directiveStatuses: {
+    open: 'ክፍት',
+    acknowledged: 'ታይቷል',
+    resolved: 'ተፈጽሟል',
+  },
+  addFinanceTitle: 'የፋይናንስ ቢሮ (Finance) ፈቃድ ስጥ',
+  addFinanceDesc:
+    'የገንዘብ መጠን እና የክፍያ መዝገብ ማየትና መከታተል የሚችሉት የፋይናንስ ቢሮ እና Admin ብቻ ናቸው። Access ID (UID) እዚህ ያስገቡ።',
+  grantFinanceAccess: 'የፋይናንስ ፈቃድ ስጥ',
+  financeAdded: 'የፋይናንስ ቢሮ ፈቃድ ተሰጥቷል።',
+  financeRevoked: 'የፋይናንስ ቢሮ ፈቃድ ተነስቷል።',
+  noFinanceStaffYet: 'እስካሁን ፈቃድ የተሰጠው የፋይናንስ ሰራተኛ የለም።',
+  financeOnlyMoneyNote: 'የገንዘብ መጠንና ክፍያ የሚታየው በፋይናንስ ቢሮ እና በAdmin ብቻ ነው።',
   roles: {
     house_rental: 'ቤት ማከራየት',
     delivery: 'ዴሊቨሪ (Delivery)',
@@ -458,6 +512,8 @@ const en: Translations = {
     log: 'Work Log',
     payments: 'Payments',
     office: 'Office',
+    manager: 'Manager',
+    finance: 'Finance',
     admin: 'Admin',
   },
   online: 'Online',
@@ -635,7 +691,35 @@ const en: Translations = {
   officeStaffRevoked: 'Office Desk access revoked.',
   invalidUidMsg: 'Enter a valid Access ID (letters, numbers, _ or - only).',
   noDirectOfficeStaff: 'No Office Staff accounts authorized yet.',
-  internalOnlyTag: 'Admin & Authorized Office Staff Only',
+  internalOnlyTag: 'Admin, Managers & Authorized Office Staff Only',
+  addManagerTitle: 'Authorize Manager',
+  addManagerDesc:
+    'Paste a Manager’s Access ID (UID) to grant read-only Office Staff supervision and directive access. Final approvals remain Admin-only.',
+  managerListTitle: 'Authorized Managers',
+  grantManagerAccess: 'Grant Manager Access',
+  managerAdded: 'Manager access granted.',
+  managerRevoked: 'Manager access revoked.',
+  noManagersYet: 'No Manager accounts authorized yet.',
+  directivesTitle: 'Manager Directives',
+  sendDirective: 'Send Directive',
+  acknowledge: 'Acknowledge',
+  markResolved: 'Mark Resolved',
+  priorityNormal: 'Normal',
+  priorityUrgent: 'Urgent',
+  directiveSent: 'Directive sent to Office Staff.',
+  directiveStatuses: {
+    open: 'Open',
+    acknowledged: 'Acknowledged',
+    resolved: 'Resolved',
+  },
+  addFinanceTitle: 'Authorize Finance Office Staff',
+  addFinanceDesc:
+    'Only Admin and authorized Finance Office staff can view money amounts and track payments. Paste the staff member’s Access ID (UID).',
+  grantFinanceAccess: 'Grant Finance Access',
+  financeAdded: 'Finance Office access granted.',
+  financeRevoked: 'Finance Office access revoked.',
+  noFinanceStaffYet: 'No Finance Office accounts authorized yet.',
+  financeOnlyMoneyNote: 'Money amounts and payments are restricted to Finance Office & Admin.',
   roles: {
     house_rental: 'House Rental',
     delivery: 'Delivery',

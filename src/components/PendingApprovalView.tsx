@@ -3,17 +3,18 @@ import { Check, Copy, Lock, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { Translations } from '../i18n';
 import type { AppLanguage } from '../types';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface PendingApprovalViewProps {
   t: Translations;
   lang: AppLanguage;
-  onToggleLang: () => void;
+  onChangeLang: (next: AppLanguage) => void;
 }
 
 export function PendingApprovalView({
   t,
   lang,
-  onToggleLang,
+  onChangeLang,
 }: PendingApprovalViewProps) {
   const { user, signOut } = useAuth();
   const [copied, setCopied] = useState(false);
@@ -45,13 +46,7 @@ export function PendingApprovalView({
             <span className="font-semibold text-[#101828] truncate block">{t.appName}</span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onToggleLang}
-          className="min-h-[44px] px-3 rounded-xl text-xs font-medium text-[#344054] hover:bg-[#F6F7F8] whitespace-nowrap"
-        >
-          {lang === 'am' ? 'EN' : 'አማ'}
-        </button>
+        <LanguageSwitcher lang={lang} onChangeLang={onChangeLang} />
       </header>
 
       <main className="flex-1 flex items-center justify-center p-4">

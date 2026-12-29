@@ -49,8 +49,30 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/officeStaff/$(request.auth.uid));
     }
 
-    function isOfficeOrAdmin() {
-      return isAdmin() || isOfficeStaff();
+    function isManager() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/managers/$(request.auth.uid));
+    }
+
+    function isManagerOrAdmin() {
+      return isAdmin() || isManager();
+    }
+
+    function isFinanceStaff() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/financeStaff/$(request.auth.uid));
+    }
+
+    function isFinanceOrAdmin() {
+      return isAdmin() || isFinanceStaff();
+    }
+
+    function isStaffOrHigher() {
+      return isAdmin() || isManager() || isOfficeStaff();
+    }
+
+    function isAnyStaff() {
+      return isAdmin() || isManager() || isOfficeStaff() || isFinanceStaff();
     }
 
     // ------------------------------------------------------------------
@@ -278,6 +300,62 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidManager(data) {
+      return data.keys().hasAll([
+          'managerId', 'displayName', 'email', 'grantedBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'managerId', 'displayName', 'email', 'grantedBy', 'createdAt'
+        ]) &&
+        isValidId(data.managerId) &&
+        isValidId(data.grantedBy) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFinanceStaff(data) {
+      return data.keys().hasAll([
+          'financeId', 'displayName', 'email', 'grantedBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'financeId', 'displayName', 'email', 'grantedBy', 'createdAt'
+        ]) &&
+        isValidId(data.financeId) &&
+        isValidId(data.grantedBy) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidManagerNote(data) {
+      return data.keys().hasAll([
+          'noteId', 'staffId', 'staffName', 'department', 'priority',
+          'title', 'message', 'authorId', 'authorName', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'noteId', 'staffId', 'staffName', 'department', 'priority',
+          'title', 'message', 'authorId', 'authorName', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.noteId) &&
+        (data.staffId == 'all' || isValidId(data.staffId)) &&
+        isValidId(data.authorId) &&
+        data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 80 &&
+        data.department in [
+          'all', 'house_rental', 'delivery', 'product_sales',
+          'apartment', 'condominium', 'land', 'car_sales', 'car_rental'
+        ] &&
+        data.priority in ['normal', 'urgent'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.status in ['open', 'acknowledged', 'resolved'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidOfficeNotice(data) {
       return data.keys().hasAll([
           'noticeId', 'department', 'title', 'message', 'authorName',
@@ -332,7 +410,7 @@ service cloud.firestore {
     // /appSettings/{settingId} (Admin-managed parent Kas Market link)
     // ------------------------------------------------------------------
     match /appSettings/{settingId} {
-      allow get: if isOfficeOrAdmin() && settingId == 'kasMarket';
+      allow get: if isAnyStaff() && settingId == 'kasMarket';
       allow list: if false;
       allow create, update: if isAdmin() &&
         settingId == 'kasMarket' &&
@@ -343,11 +421,99 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // /officeStaff/{staffId} (Admin-only grants)
+    // /managers/{managerId} (Admin-only grants)
+    // ------------------------------------------------------------------
+    match /managers/{managerId} {
+      allow get: if isSignedIn() && isValidId(managerId) && (request.auth.uid == managerId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(managerId) &&
+        isValidManager(incoming()) &&
+        incoming().managerId == managerId &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(managerId);
+    }
+
+    // ------------------------------------------------------------------
+    // /financeStaff/{financeId} (Admin-only grants)
+    // ------------------------------------------------------------------
+    match /financeStaff/{financeId} {
+      allow get: if isSignedIn() && isValidId(financeId) && (request.auth.uid == financeId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(financeId) &&
+        isValidFinanceStaff(incoming()) &&
+        incoming().financeId == financeId &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(financeId);
+    }
+
+    // ------------------------------------------------------------------
+    // /managerNotes/{noteId} (Manager & Admin directives to Office Staff)
+    // ------------------------------------------------------------------
+    match /managerNotes/{noteId} {
+      allow get: if isValidId(noteId) && isStaffOrHigher();
+      allow list: if isStaffOrHigher();
+
+      allow create: if isManagerOrAdmin() &&
+        isValidId(noteId) &&
+        isValidManagerNote(incoming()) &&
+        incoming().noteId == noteId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isStaffOrHigher() &&
+        isValidId(noteId) &&
+        isValidManagerNote(incoming()) &&
+        incoming().noteId == existing().noteId &&
+        incoming().staffId == existing().staffId &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'department', 'priority', 'title', 'message', 'status', 'updatedAt'
+            ])
+          ) ||
+          (
+            isManager() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'priority', 'title', 'message', 'status', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOfficeStaff() &&
+            (existing().staffId == 'all' || existing().staffId == request.auth.uid) &&
+            incoming().status in ['acknowledged', 'resolved'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(noteId) && (
+        isAdmin() ||
+        (isManager() && existing().authorId == request.auth.uid)
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // /officeStaff/{staffId} (Admin-only grants; Managers can view list)
     // ------------------------------------------------------------------
     match /officeStaff/{staffId} {
-      allow get: if isSignedIn() && isValidId(staffId) && (request.auth.uid == staffId || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(staffId) && (request.auth.uid == staffId || isManagerOrAdmin());
+      allow list: if isManagerOrAdmin();
 
       allow create: if isAdmin() &&
         isValidId(staffId) &&
@@ -365,8 +531,8 @@ service cloud.firestore {
     // Office Staff submits as 'pending'; ONLY Admin can approve/reject.
     // ------------------------------------------------------------------
     match /workerRegistrations/{registrationId} {
-      allow get: if isValidId(registrationId) && isOfficeOrAdmin();
-      allow list: if isOfficeOrAdmin();
+      allow get: if isValidId(registrationId) && isStaffOrHigher();
+      allow list: if isStaffOrHigher();
 
       allow create: if isVerifiedUser() &&
         isValidId(registrationId) &&
@@ -416,8 +582,8 @@ service cloud.firestore {
     // Office Staff drafts (active: false); ONLY Admin can publish (active: true).
     // ------------------------------------------------------------------
     match /officeNotices/{noticeId} {
-      allow get: if isValidId(noticeId) && isOfficeOrAdmin();
-      allow list: if isOfficeOrAdmin();
+      allow get: if isValidId(noticeId) && isStaffOrHigher();
+      allow list: if isStaffOrHigher();
 
       allow create: if isVerifiedUser() &&
         isValidId(noticeId) &&
@@ -460,8 +626,8 @@ service cloud.firestore {
     // /workers/{workerId} (Internal Admin & Office read; Admin-only write)
     // ------------------------------------------------------------------
     match /workers/{workerId} {
-      allow get: if isValidId(workerId) && isOfficeOrAdmin();
-      allow list: if isOfficeOrAdmin();
+      allow get: if isValidId(workerId) && isAnyStaff();
+      allow list: if isAnyStaff();
 
       allow create: if isAdmin() &&
         isValidId(workerId) &&
@@ -486,10 +652,10 @@ service cloud.firestore {
     // Office Staff submits with approvalStatus: 'pending'; ONLY Admin approves.
     // ------------------------------------------------------------------
     match /jobs/{jobId} {
-      allow get: if isValidId(jobId) && isOfficeOrAdmin();
-      allow list: if isOfficeOrAdmin();
+      allow get: if isValidId(jobId) && isAnyStaff();
+      allow list: if isAnyStaff();
 
-      allow create: if isOfficeOrAdmin() &&
+      allow create: if isStaffOrHigher() &&
         isValidId(jobId) &&
         isValidJob(incoming()) &&
         incoming().jobId == jobId &&
@@ -501,7 +667,7 @@ service cloud.firestore {
           (isOfficeStaff() && incoming().approvalStatus == 'pending')
         );
 
-      allow update: if isOfficeOrAdmin() &&
+      allow update: if isStaffOrHigher() &&
         isValidId(jobId) &&
         isValidJob(incoming()) &&
         incoming().jobId == existing().jobId &&
@@ -528,10 +694,10 @@ service cloud.firestore {
     // Office Staff can add verification note; ONLY Admin approves/rejects.
     // ------------------------------------------------------------------
     match /workLogs/{logId} {
-      allow get: if isValidId(logId) && isOfficeOrAdmin();
-      allow list: if isOfficeOrAdmin();
+      allow get: if isValidId(logId) && isAnyStaff();
+      allow list: if isAnyStaff();
 
-      allow create: if isOfficeOrAdmin() &&
+      allow create: if (isAdmin() || isOfficeStaff()) &&
         isValidId(logId) &&
         isValidWorkLog(incoming()) &&
         incoming().logId == logId &&
@@ -541,7 +707,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/workers/$(incoming().workerId));
 
-      allow update: if isOfficeOrAdmin() &&
+      allow update: if (isAdmin() || isOfficeStaff()) &&
         isValidId(logId) &&
         isValidWorkLog(incoming()) &&
         incoming().logId == existing().logId &&
@@ -563,13 +729,14 @@ service cloud.firestore {
 
     // ------------------------------------------------------------------
     // /payments/{paymentId}
-    // Office Staff submits as 'processing'; ONLY Admin approves & marks 'paid'.
+    // RESTRICTED STRICTLY TO FINANCE OFFICE & ADMIN ONLY.
+    // Finance Staff creates/edits 'processing' records; ONLY Admin marks 'paid' or deletes.
     // ------------------------------------------------------------------
     match /payments/{paymentId} {
-      allow get: if isValidId(paymentId) && isOfficeOrAdmin();
-      allow list: if isOfficeOrAdmin();
+      allow get: if isValidId(paymentId) && isFinanceOrAdmin();
+      allow list: if isFinanceOrAdmin();
 
-      allow create: if isVerifiedUser() &&
+      allow create: if isFinanceOrAdmin() &&
         isValidId(paymentId) &&
         isValidPayment(incoming()) &&
         incoming().paymentId == paymentId &&
@@ -578,10 +745,10 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/workers/$(incoming().workerId)) && (
           isAdmin() ||
-          (isOfficeStaff() && incoming().status == 'processing')
+          (isFinanceStaff() && incoming().status == 'processing')
         );
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isFinanceOrAdmin() &&
         isValidId(paymentId) &&
         isValidPayment(incoming()) &&
         incoming().paymentId == existing().paymentId &&
@@ -596,11 +763,11 @@ service cloud.firestore {
             ])
           ) ||
           (
-            isOfficeStaff() &&
+            isFinanceStaff() &&
             existing().status == 'processing' &&
             incoming().status == 'processing' &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'reference', 'note', 'updatedAt'
+              'amountEtb', 'method', 'reference', 'periodLabel', 'note', 'updatedAt'
             ])
           )
         );

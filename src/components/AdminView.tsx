@@ -47,8 +47,10 @@ import {
   PAYMENT_METHODS,
   WORK_DEPARTMENTS,
   type AppLanguage,
+  type FinanceStaffRecord,
   type JobCategory,
   type JobRecord,
+  type ManagerRecord,
   type OfficeNoticeRecord,
   type OfficeStaffRecord,
   type PaymentMethod,
@@ -96,6 +98,8 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
   const [officeNotices, setOfficeNotices] = useState<OfficeNoticeRecord[]>([]);
   const [officeStaffList, setOfficeStaffList] = useState<OfficeStaffRecord[]>([]);
   const [officeStaffIds, setOfficeStaffIds] = useState<Set<string>>(new Set());
+  const [managersList, setManagersList] = useState<ManagerRecord[]>([]);
+  const [financeStaffList, setFinanceStaffList] = useState<FinanceStaffRecord[]>([]);
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [workLogs, setWorkLogs] = useState<WorkLogRecord[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -192,6 +196,19 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
       (error) => handleFirestoreError(error, OperationType.LIST, 'officeStaff')
     );
 
+    const unsubManagers = onSnapshot(
+      query(collection(db, 'managers'), limit(100)),
+      (snap) => setManagersList(sortByCreatedDesc(snap.docs.map((d) => d.data() as ManagerRecord))),
+      (error) => handleFirestoreError(error, OperationType.LIST, 'managers')
+    );
+
+    const unsubFinanceStaff = onSnapshot(
+      query(collection(db, 'financeStaff'), limit(100)),
+      (snap) =>
+        setFinanceStaffList(sortByCreatedDesc(snap.docs.map((d) => d.data() as FinanceStaffRecord))),
+      (error) => handleFirestoreError(error, OperationType.LIST, 'financeStaff')
+    );
+
     const unsubRegistrations = onSnapshot(
       query(collection(db, 'workerRegistrations'), limit(150)),
       (snap) =>
@@ -214,6 +231,8 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
       unsubLogs();
       unsubPayments();
       unsubOfficeStaff();
+      unsubManagers();
+      unsubFinanceStaff();
       unsubRegistrations();
       unsubNotices();
     };
@@ -522,6 +541,88 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
       setFeedback(`${staff.displayName}: ${t.officeStaffRevoked}`);
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `officeStaff/${staff.staffId}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleGrantManagerByUid(
+    uid: string,
+    name: string,
+    email: string
+  ): Promise<boolean> {
+    if (!user) return false;
+    const cleanUid = uid.trim();
+    const cleanName = clampText(name.trim(), FIELD_LIMITS.displayName);
+    const cleanEmail = clampText(email.trim().toLowerCase(), FIELD_LIMITS.email);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid) || !cleanName) return false;
+
+    setFeedback(null);
+    try {
+      await setDoc(doc(db, 'managers', cleanUid), {
+        managerId: cleanUid,
+        displayName: cleanName,
+        email: cleanEmail,
+        grantedBy: user.uid,
+        createdAt: serverTimestamp(),
+      });
+      setFeedback(`${cleanName}: ${t.managerAdded}`);
+      return true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `managers/${cleanUid}`);
+      return false;
+    }
+  }
+
+  async function handleRevokeManager(manager: ManagerRecord) {
+    setBusyId(manager.managerId);
+    setFeedback(null);
+    try {
+      await deleteDoc(doc(db, 'managers', manager.managerId));
+      setFeedback(`${manager.displayName}: ${t.managerRevoked}`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `managers/${manager.managerId}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleGrantFinanceByUid(
+    uid: string,
+    name: string,
+    email: string
+  ): Promise<boolean> {
+    if (!user) return false;
+    const cleanUid = uid.trim();
+    const cleanName = clampText(name.trim(), FIELD_LIMITS.displayName);
+    const cleanEmail = clampText(email.trim().toLowerCase(), FIELD_LIMITS.email);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid) || !cleanName) return false;
+
+    setFeedback(null);
+    try {
+      await setDoc(doc(db, 'financeStaff', cleanUid), {
+        financeId: cleanUid,
+        displayName: cleanName,
+        email: cleanEmail,
+        grantedBy: user.uid,
+        createdAt: serverTimestamp(),
+      });
+      setFeedback(`${cleanName}: ${t.financeAdded}`);
+      return true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `financeStaff/${cleanUid}`);
+      return false;
+    }
+  }
+
+  async function handleRevokeFinance(finance: FinanceStaffRecord) {
+    setBusyId(finance.financeId);
+    setFeedback(null);
+    try {
+      await deleteDoc(doc(db, 'financeStaff', finance.financeId));
+      setFeedback(`${finance.displayName}: ${t.financeRevoked}`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `financeStaff/${finance.financeId}`);
     } finally {
       setBusyId(null);
     }
@@ -1288,6 +1389,8 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
           t={t}
           lang={lang}
           officeStaffList={officeStaffList}
+          managersList={managersList}
+          financeStaffList={financeStaffList}
           registrations={registrations}
           jobs={jobs}
           payments={payments}
@@ -1295,6 +1398,10 @@ export function AdminView({ t, lang, initialSection }: AdminViewProps) {
           busyId={busyId}
           onGrantOfficeStaff={handleGrantOfficeStaffByUid}
           onRevokeOfficeStaff={handleRevokeOfficeStaff}
+          onGrantManager={handleGrantManagerByUid}
+          onRevokeManager={handleRevokeManager}
+          onGrantFinance={handleGrantFinanceByUid}
+          onRevokeFinance={handleRevokeFinance}
           onReviewRegistration={handleReviewRegistration}
           onApproveJob={handleApproveJob}
           onMarkPaymentPaid={markPaymentPaid}

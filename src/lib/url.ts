@@ -23,7 +23,7 @@ export type AdminSection =
   | 'payments'
   | 'integration';
 
-const VALID_TABS: ActiveTab[] = ['office', 'admin'];
+const VALID_TABS: ActiveTab[] = ['office', 'manager', 'finance', 'admin'];
 const VALID_ADMIN_SECTIONS: AdminSection[] = [
   'approvals',
   'office_staff',

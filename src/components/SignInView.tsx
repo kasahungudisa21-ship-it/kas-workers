@@ -1,15 +1,16 @@
-import { ClipboardList, Globe, Lock, ShieldCheck } from 'lucide-react';
+import { Banknote, ClipboardList, Eye, Lock, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { Translations } from '../i18n';
 import type { AppLanguage } from '../types';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface SignInViewProps {
   t: Translations;
   lang: AppLanguage;
-  onToggleLang: () => void;
+  onChangeLang: (next: AppLanguage) => void;
 }
 
-export function SignInView({ t, lang, onToggleLang }: SignInViewProps) {
+export function SignInView({ t, lang, onChangeLang }: SignInViewProps) {
   const { signInWithGoogle, signingIn, authError } = useAuth();
 
   return (
@@ -22,14 +23,7 @@ export function SignInView({ t, lang, onToggleLang }: SignInViewProps) {
             {t.appName}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onToggleLang}
-          className="min-h-[40px] px-3 rounded-lg text-xs font-medium text-[#475467] hover:bg-[#F6F7F8] hover:text-[#101828] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-        >
-          <Globe className="w-4 h-4" />
-          <span>{lang === 'am' ? 'EN' : 'አማ'}</span>
-        </button>
+        <LanguageSwitcher lang={lang} onChangeLang={onChangeLang} />
       </header>
 
       <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
@@ -58,11 +52,27 @@ export function SignInView({ t, lang, onToggleLang }: SignInViewProps) {
                 </div>
               </div>
               <div className="flex items-start gap-3">
+                <Eye className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
+                <div className="text-sm text-white/90">
+                  {lang === 'am'
+                    ? 'የማናጀር የቢሮ ሰራተኞች መቆጣጠሪያ እና መመሪያ መላኪያ'
+                    : 'Manager desk to monitor Office Staff and send directives'}
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
                 <ClipboardList className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
                 <div className="text-sm text-white/90">
                   {lang === 'am'
                     ? 'ፈቃድ ለተሰጣቸው የቢሮ ሰራተኞች ብቻ የተገደበ ዳሽቦርድ'
                     : 'Office Desk restricted strictly to authorized staff'}
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <Banknote className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
+                <div className="text-sm text-white/90">
+                  {lang === 'am'
+                    ? 'የገንዘብ መጠን እና ክፍያ መከታተል ለፋይናንስ ቢሮ ብቻ የተገደበ'
+                    : 'Money amounts & payouts restricted exclusively to Finance Office'}
                 </div>
               </div>
               <div className="flex items-start gap-3">

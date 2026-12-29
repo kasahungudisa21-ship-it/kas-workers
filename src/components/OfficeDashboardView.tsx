@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   Megaphone,
@@ -33,7 +34,6 @@ import {
   clampNumber,
   clampText,
   formatDateOnly,
-  formatEtb,
   formatRelativeTime,
   getInitials,
   todayIsoDate,
@@ -41,15 +41,12 @@ import {
 import {
   FIELD_LIMITS,
   JOB_CATEGORIES,
-  PAYMENT_METHODS,
   WORK_DEPARTMENTS,
   type AppLanguage,
   type JobCategory,
   type JobRecord,
+  type ManagerNoteRecord,
   type OfficeNoticeRecord,
-  type PaymentMethod,
-  type PaymentRecord,
-  type PaymentStatus,
   type WorkDepartment,
   type WorkLogRecord,
   type WorkerProfile,
@@ -62,7 +59,7 @@ interface OfficeDashboardViewProps {
   lang: AppLanguage;
 }
 
-type OfficeSection = 'command' | 'dispatch' | 'review' | 'roster' | 'payouts' | 'notices';
+type OfficeSection = 'command' | 'dispatch' | 'review' | 'roster' | 'notices';
 
 function sortByCreatedDesc<T extends { createdAt: { toMillis?: () => number } | null }>(
   items: T[]
@@ -105,15 +102,14 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
   const [registrations, setRegistrations] = useState<WorkerRegistrationRecord[]>([]);
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [workLogs, setWorkLogs] = useState<WorkLogRecord[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [notices, setNotices] = useState<OfficeNoticeRecord[]>([]);
+  const [managerNotes, setManagerNotes] = useState<ManagerNoteRecord[]>([]);
 
   // Dispatch form
   const [jobWorkerId, setJobWorkerId] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [jobCategory, setJobCategory] = useState<JobCategory>('delivery');
   const [jobLocation, setJobLocation] = useState('');
-  const [jobPayout, setJobPayout] = useState('');
   const [jobDueDate, setJobDueDate] = useState(todayIsoDate());
   const [jobDesc, setJobDesc] = useState('');
   const [savingJob, setSavingJob] = useState(false);
@@ -123,7 +119,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
   const [logWorkerId, setLogWorkerId] = useState('');
   const [logTitle, setLogTitle] = useState('');
   const [logCategory, setLogCategory] = useState<JobCategory>('delivery');
-  const [logAmount, setLogAmount] = useState('');
   const [logQty, setLogQty] = useState('1');
   const [logHours, setLogHours] = useState('1');
   const [logLocation, setLogLocation] = useState('');
@@ -138,16 +133,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
   const [regRole, setRegRole] = useState<WorkerRole>('delivery');
   const [regZone, setRegZone] = useState('');
   const [savingReg, setSavingReg] = useState(false);
-
-  // Payout form
-  const [payWorkerId, setPayWorkerId] = useState('');
-  const [payAmount, setPayAmount] = useState('');
-  const [payMethod, setPayMethod] = useState<PaymentMethod>('telebirr');
-  const [payRef, setPayRef] = useState('');
-  const [payPeriod, setPayPeriod] = useState('');
-  const [payStatus, setPayStatus] = useState<PaymentStatus>(isAdmin ? 'paid' : 'processing');
-  const [payNote, setPayNote] = useState('');
-  const [savingPay, setSavingPay] = useState(false);
 
   // Notice form
   const [noticeDept, setNoticeDept] = useState<'all' | WorkDepartment>('all');
@@ -180,12 +165,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       (error) => handleFirestoreError(error, OperationType.LIST, 'workLogs')
     );
 
-    const unsubPayments = onSnapshot(
-      query(collection(db, 'payments'), limit(150)),
-      (snap) => setPayments(sortByCreatedDesc(snap.docs.map((d) => d.data() as PaymentRecord))),
-      (error) => handleFirestoreError(error, OperationType.LIST, 'payments')
-    );
-
     const unsubNotices = onSnapshot(
       query(collection(db, 'officeNotices'), limit(50)),
       (snap) => setNotices(sortByCreatedDesc(snap.docs.map((d) => d.data() as OfficeNoticeRecord))),
@@ -201,27 +180,53 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       (error) => handleFirestoreError(error, OperationType.LIST, 'workerRegistrations')
     );
 
+    const unsubManagerNotes = onSnapshot(
+      query(collection(db, 'managerNotes'), limit(50)),
+      (snap) =>
+        setManagerNotes(sortByCreatedDesc(snap.docs.map((d) => d.data() as ManagerNoteRecord))),
+      (error) => handleFirestoreError(error, OperationType.LIST, 'managerNotes')
+    );
+
     return () => {
       unsubWorkers();
       unsubJobs();
       unsubLogs();
-      unsubPayments();
       unsubNotices();
       unsubRegistrations();
+      unsubManagerNotes();
     };
   }, [authReady, canAccessOffice, user]);
 
-  useEffect(() => {
-    if (workers.length > 0 && !jobWorkerId) setJobWorkerId(workers[0].workerId);
-    if (workers.length > 0 && !payWorkerId) setPayWorkerId(workers[0].workerId);
-    if (workers.length > 0 && !logWorkerId) setLogWorkerId(workers[0].workerId);
-  }, [workers, jobWorkerId, payWorkerId, logWorkerId]);
+  const activeDirectives = useMemo(() => {
+    if (!user) return [];
+    return managerNotes.filter(
+      (n) =>
+        n.status !== 'resolved' &&
+        (isAdmin || n.staffId === 'all' || n.staffId === user.uid)
+    );
+  }, [managerNotes, isAdmin, user]);
+
+  async function handleUpdateDirectiveStatus(
+    noteId: string,
+    nextStatus: 'acknowledged' | 'resolved'
+  ) {
+    setBusyId(noteId);
+    try {
+      await updateDoc(doc(db, 'managerNotes', noteId), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `managerNotes/${noteId}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   useEffect(() => {
-    if (!isAdmin && payStatus !== 'processing') {
-      setPayStatus('processing');
-    }
-  }, [isAdmin, payStatus]);
+    if (workers.length > 0 && !jobWorkerId) setJobWorkerId(workers[0].workerId);
+    if (workers.length > 0 && !logWorkerId) setLogWorkerId(workers[0].workerId);
+  }, [workers, jobWorkerId, logWorkerId]);
 
   const q = searchQuery.trim().toLowerCase();
 
@@ -240,10 +245,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       const deptWorkers = workers.filter((w) => w.roleLabel === dept);
       const deptJobs = jobs.filter((j) => resolveDepartment(j.category) === dept);
       const deptLogs = workLogs.filter((l) => resolveDepartment(l.category) === dept);
-      const deptPayments = payments.filter((p) =>
-        deptWorkers.some((w) => w.workerId === p.workerId)
-      );
-      const kpis = computeDepartmentKpis(dept, jobs, workLogs, deptPayments, lang);
+      const kpis = computeDepartmentKpis(dept, jobs, workLogs, [], lang, false);
       return {
         dept,
         totalWorkers: deptWorkers.length,
@@ -253,7 +255,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
         highlightMetric: kpis[1] || kpis[0],
       };
     });
-  }, [workers, jobs, workLogs, payments, lang]);
+  }, [workers, jobs, workLogs, lang]);
 
   const filteredWorkers = useMemo(() => {
     return workers.filter((w) => {
@@ -296,31 +298,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
     });
   }, [workLogs, deptFilter, q]);
 
-  const reconciliationRows = useMemo(() => {
-    return workers
-      .filter((w) => deptFilter === 'all' || w.roleLabel === deptFilter)
-      .map((w) => {
-        const approvedLogsEtb = workLogs
-          .filter((l) => l.workerId === w.workerId && l.status === 'approved')
-          .reduce((sum, l) => sum + l.requestedAmountEtb, 0);
-        const paidEtb = payments
-          .filter((p) => p.workerId === w.workerId && p.status === 'paid')
-          .reduce((sum, p) => sum + p.amountEtb, 0);
-        const processingEtb = payments
-          .filter((p) => p.workerId === w.workerId && p.status === 'processing')
-          .reduce((sum, p) => sum + p.amountEtb, 0);
-        const balanceEtb = Math.max(0, approvedLogsEtb - paidEtb);
-        return {
-          worker: w,
-          approvedLogsEtb,
-          paidEtb,
-          processingEtb,
-          balanceEtb,
-        };
-      })
-      .sort((a, b) => b.balanceEtb - a.balanceEtb);
-  }, [workers, workLogs, payments, deptFilter]);
-
   if (!canAccessOffice) return null;
 
   async function handleDispatchJob(e: FormEvent) {
@@ -341,7 +318,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
         description: clampText(jobDesc, FIELD_LIMITS.description),
         category: jobCategory,
         location: clampText(jobLocation, FIELD_LIMITS.location),
-        payoutEtb: clampNumber(Number(jobPayout || 0), 0, FIELD_LIMITS.payoutMax),
+        payoutEtb: 0,
         dueDate: clampText(jobDueDate, FIELD_LIMITS.dueDate),
         status: 'assigned',
         approvalStatus: isAdmin ? 'approved' : 'pending',
@@ -353,7 +330,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       setJobTitle('');
       setJobDesc('');
       setJobLocation('');
-      setJobPayout('');
       setFeedback(
         isAdmin
           ? lang === 'am'
@@ -446,7 +422,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
         category: logCategory,
         quantity: clampNumber(Number(logQty || 1), 1, FIELD_LIMITS.quantityMax),
         hoursWorked: clampNumber(Number(logHours || 0), 0, FIELD_LIMITS.hoursMax),
-        requestedAmountEtb: clampNumber(Number(logAmount || 0), 0, FIELD_LIMITS.requestedAmountMax),
+        requestedAmountEtb: 0,
         location: clampText(logLocation, FIELD_LIMITS.location),
         notes: clampText(logNotes, FIELD_LIMITS.notes),
         workDate: logDate || todayIsoDate(),
@@ -456,7 +432,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
         updatedAt: serverTimestamp(),
       });
       setLogTitle('');
-      setLogAmount('');
       setLogQty('1');
       setLogHours('1');
       setLogLocation('');
@@ -533,67 +508,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       );
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `workers/${w.workerId}`);
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleRecordPayment(e: FormEvent) {
-    e.preventDefault();
-    if (!user) return;
-    const target = workers.find((w) => w.workerId === payWorkerId);
-    const amount = clampNumber(Number(payAmount || 0), 0, FIELD_LIMITS.paymentAmountMax);
-    if (!target || amount <= 0 || !payPeriod.trim()) return;
-
-    setSavingPay(true);
-    setFeedback(null);
-    const effectiveStatus: PaymentStatus = isAdmin ? payStatus : 'processing';
-    try {
-      const ref = doc(collection(db, 'payments'));
-      await setDoc(ref, {
-        paymentId: ref.id,
-        workerId: target.workerId,
-        workerName: clampText(target.displayName, FIELD_LIMITS.workerName),
-        amountEtb: amount,
-        method: payMethod,
-        reference: clampText(payRef, FIELD_LIMITS.reference),
-        periodLabel: clampText(payPeriod, FIELD_LIMITS.periodLabel),
-        note: clampText(payNote, FIELD_LIMITS.adminNote),
-        status: effectiveStatus,
-        recordedBy: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setPayAmount('');
-      setPayRef('');
-      setPayPeriod('');
-      setPayNote('');
-      setFeedback(
-        isAdmin
-          ? lang === 'am'
-            ? `ክፍያው ለ${target.displayName} ተመዝግቧል።`
-            : `Payment recorded for ${target.displayName}.`
-          : lang === 'am'
-            ? `ክፍያው ለ${target.displayName} ተዘጋጅቶ ለAdmin ማጽደቂያ ተልኳል።`
-            : `Payment for ${target.displayName} sent for Admin approval.`
-      );
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'payments');
-    } finally {
-      setSavingPay(false);
-    }
-  }
-
-  async function markPaymentPaid(paymentId: string) {
-    if (!isAdmin) return;
-    setBusyId(paymentId);
-    try {
-      await updateDoc(doc(db, 'payments', paymentId), {
-        status: 'paid',
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `payments/${paymentId}`);
     } finally {
       setBusyId(null);
     }
@@ -678,7 +592,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
   function exportLogsCsv() {
     downloadCsv(
       `kas-work-logs-${todayIsoDate()}.csv`,
-      ['Date', 'Worker', 'Department', 'Title', 'Quantity', 'Hours', 'Requested ETB', 'Status', 'Details'],
+      ['Date', 'Worker', 'Department', 'Title', 'Quantity', 'Hours', 'Status', 'Details'],
       filteredLogs.map((l) => [
         l.workDate,
         l.workerName,
@@ -686,24 +600,8 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
         l.title,
         l.quantity,
         l.hoursWorked,
-        l.requestedAmountEtb,
         l.status,
         formatDetailEntries(l.category, l.details, 'en').join(' | '),
-      ])
-    );
-  }
-
-  function exportPayoutCsv() {
-    downloadCsv(
-      `kas-payout-summary-${todayIsoDate()}.csv`,
-      ['Worker', 'Department', 'Approved Logs ETB', 'Paid ETB', 'Processing ETB', 'Balance ETB'],
-      reconciliationRows.map((r) => [
-        r.worker.displayName,
-        t.roles[r.worker.roleLabel],
-        r.approvedLogsEtb,
-        r.paidEtb,
-        r.processingEtb,
-        r.balanceEtb,
       ])
     );
   }
@@ -716,7 +614,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
       label: `${lang === 'am' ? 'ማረጋገጫ' : 'Review'}${pendingLogsCount > 0 ? ` (${pendingLogsCount})` : ''}`,
     },
     { key: 'roster', label: lang === 'am' ? 'ሰራተኞች' : 'Roster' },
-    { key: 'payouts', label: lang === 'am' ? 'ክፍያ ማመሳከሪያ' : 'Payouts' },
     { key: 'notices', label: lang === 'am' ? 'መመሪያዎች' : 'Notices' },
   ];
 
@@ -782,6 +679,69 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
         </div>
       </section>
 
+      {/* Live Manager Directives Inbox */}
+      {activeDirectives.length > 0 && (
+        <section className="bg-white border border-[#CBD5E1] rounded-2xl overflow-hidden">
+          <div className="px-5 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-[#0F172A] flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-[#B45309]" />
+              <span>
+                {t.directivesTitle} ({activeDirectives.length})
+              </span>
+            </h3>
+          </div>
+          <div className="divide-y divide-[#F2F4F7]">
+            {activeDirectives.map((note) => (
+              <div
+                key={note.noteId}
+                className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#667085]">
+                    {note.priority === 'urgent' && (
+                      <span className="font-semibold text-[#B91C1C]">
+                        {t.priorityUrgent} ·
+                      </span>
+                    )}
+                    <span
+                      className={`font-semibold ${
+                        note.status === 'acknowledged' ? 'text-[#1D4ED8]' : 'text-[#B45309]'
+                      }`}
+                    >
+                      {t.directiveStatuses[note.status]}
+                    </span>
+                    <span>· {note.authorName}</span>
+                    <span>· {formatRelativeTime(note.createdAt, lang)}</span>
+                  </div>
+                  <div className="text-sm font-semibold text-[#101828]">{note.title}</div>
+                  <p className="text-xs text-[#475467] leading-relaxed">{note.message}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {note.status === 'open' && (
+                    <button
+                      type="button"
+                      disabled={busyId === note.noteId}
+                      onClick={() => void handleUpdateDirectiveStatus(note.noteId, 'acknowledged')}
+                      className="min-h-[36px] px-3 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F6F7F8] text-xs font-semibold text-[#0F172A] whitespace-nowrap"
+                    >
+                      {t.acknowledge}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyId === note.noteId}
+                    onClick={() => void handleUpdateDirectiveStatus(note.noteId, 'resolved')}
+                    className="min-h-[36px] px-3 rounded-lg bg-[#0F5132] hover:bg-[#0B3E26] text-white text-xs font-semibold whitespace-nowrap"
+                  >
+                    {t.markResolved}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Shared Department & Search Toolbar */}
       {section !== 'command' && (
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
@@ -824,16 +784,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
             <button
               type="button"
               onClick={exportLogsCsv}
-              className="min-h-[42px] px-3.5 rounded-xl border border-[#D0D5DD] bg-white hover:bg-[#F6F7F8] text-xs font-medium text-[#101828] inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-            >
-              <Download className="w-4 h-4" />
-              <span>CSV</span>
-            </button>
-          )}
-          {section === 'payouts' && (
-            <button
-              type="button"
-              onClick={exportPayoutCsv}
               className="min-h-[42px] px-3.5 rounded-xl border border-[#D0D5DD] bg-white hover:bg-[#F6F7F8] text-xs font-medium text-[#101828] inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
@@ -960,39 +910,23 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.departmentFilterLabel}
-                </label>
-                <select
-                  value={jobCategory}
-                  onChange={(e) => setJobCategory(e.target.value as JobCategory)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] bg-white text-sm"
-                >
-                  {JOB_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {t.categories[c]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.payoutAmount}
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={FIELD_LIMITS.payoutMax}
-                  step="any"
-                  required
-                  value={jobPayout}
-                  onChange={(e) => setJobPayout(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm tabular-nums"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-medium text-[#344054] mb-1.5">
+                {t.departmentFilterLabel}
+              </label>
+              <select
+                value={jobCategory}
+                onChange={(e) => setJobCategory(e.target.value as JobCategory)}
+                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] bg-white text-sm"
+              >
+                {JOB_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {t.categories[c]}
+                  </option>
+                ))}
+              </select>
             </div>
+            <p className="text-[11px] text-[#667085]">{t.financeOnlyMoneyNote}</p>
 
             <div>
               <label className="block text-xs font-medium text-[#344054] mb-1.5">
@@ -1105,9 +1039,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                         )}
                       </div>
                       <div className="text-right shrink-0 space-y-1.5">
-                        <div className="text-sm font-bold text-[#101828] tabular-nums">
-                          {formatEtb(job.payoutEtb, lang)}
-                        </div>
                         {isAdmin && job.status !== 'completed' && job.status !== 'cancelled' && (
                           <div className="flex items-center justify-end gap-2">
                             <button
@@ -1220,7 +1151,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs font-medium text-[#344054] mb-1">
                   {t.quantity}
@@ -1245,18 +1176,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                   step="any"
                   value={logHours}
                   onChange={(e) => setLogHours(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1">ETB</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={FIELD_LIMITS.requestedAmountMax}
-                  step="any"
-                  value={logAmount}
-                  onChange={(e) => setLogAmount(e.target.value)}
                   className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm tabular-nums"
                 />
               </div>
@@ -1340,9 +1259,6 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
                         {log.notes && <p className="text-xs text-[#475467]">{log.notes}</p>}
                       </div>
 
-                      <div className="text-base font-bold text-[#101828] tabular-nums shrink-0">
-                        {formatEtb(log.requestedAmountEtb, lang)}
-                      </div>
                     </div>
 
                     {log.status === 'pending' ? (
@@ -1669,221 +1585,7 @@ export function OfficeDashboardView({ t, lang }: OfficeDashboardViewProps) {
         </div>
       )}
 
-      {/* 5. Payout Reconciliation & Recording */}
-      {section === 'payouts' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form
-            onSubmit={(e) => void handleRecordPayment(e)}
-            className="lg:col-span-5 bg-white border border-[#E4E7EC] rounded-2xl p-5 space-y-4"
-          >
-            <h3 className="text-base font-semibold text-[#101828]">{t.recordNewPayment}</h3>
-
-            <div>
-              <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                {t.selectWorker}
-              </label>
-              <select
-                required
-                value={payWorkerId}
-                onChange={(e) => setPayWorkerId(e.target.value)}
-                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] bg-white text-sm"
-              >
-                {workers.map((w) => (
-                  <option key={w.workerId} value={w.workerId}>
-                    {w.displayName} — {t.roles[w.roleLabel]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.paymentAmount}
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={FIELD_LIMITS.paymentAmountMax}
-                  step="any"
-                  required
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.method}
-                </label>
-                <select
-                  value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] bg-white text-sm"
-                >
-                  {PAYMENT_METHODS.map((m) => (
-                    <option key={m} value={m}>
-                      {t.paymentMethods[m]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                {t.paymentPeriod}
-              </label>
-              <input
-                type="text"
-                required
-                maxLength={FIELD_LIMITS.periodLabel}
-                value={payPeriod}
-                onChange={(e) => setPayPeriod(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D0D5DD] text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.paymentReference}
-                </label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.reference}
-                  value={payRef}
-                  onChange={(e) => setPayRef(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] text-sm font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                  {t.paymentStatus}
-                </label>
-                {isAdmin ? (
-                  <select
-                    value={payStatus}
-                    onChange={(e) => setPayStatus(e.target.value as PaymentStatus)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0D5DD] bg-white text-sm"
-                  >
-                    <option value="paid">{t.paymentStatuses.paid}</option>
-                    <option value="processing">{t.paymentStatuses.processing}</option>
-                  </select>
-                ) : (
-                  <div className="w-full min-h-[44px] px-3 rounded-xl border border-[#E4E7EC] bg-[#F6F7F8] text-sm text-[#475467] flex items-center">
-                    {t.paymentStatuses.processing}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#344054] mb-1.5">
-                {t.paymentNote}
-              </label>
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.adminNote}
-                value={payNote}
-                onChange={(e) => setPayNote(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D0D5DD] text-sm"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingPay || workers.length === 0}
-              className="w-full min-h-[48px] rounded-xl bg-[#1E293B] hover:bg-[#0F172A] disabled:opacity-60 text-white text-sm font-semibold whitespace-nowrap"
-            >
-              {savingPay ? t.saving : isAdmin ? t.recordPayment : t.submitForAdminApproval}
-            </button>
-            {!isAdmin && (
-              <p className="text-[11px] text-[#667085] text-center">{t.adminApprovesFinal}</p>
-            )}
-          </form>
-
-          <div className="lg:col-span-7 space-y-5">
-            <section className="bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#E4E7EC] text-sm font-semibold text-[#101828]">
-                {lang === 'am' ? 'የሰራተኞች የክፍያ ሂሳብ ማመሳከሪያ' : 'Worker Payout Reconciliation'}
-              </div>
-              <div className="divide-y divide-[#F2F4F7]">
-                {reconciliationRows.map((row) => (
-                  <div key={row.worker.workerId} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[#101828] truncate">
-                        {row.worker.displayName}
-                      </div>
-                      <div className="text-xs text-[#667085] tabular-nums">
-                        {t.roles[row.worker.roleLabel]} ·{' '}
-                        {lang === 'am' ? 'የጸደቀ' : 'Approved'}: {formatEtb(row.approvedLogsEtb, lang)} ·{' '}
-                        {lang === 'am' ? 'የተከፈለ' : 'Paid'}: {formatEtb(row.paidEtb, lang)}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right">
-                        <div className="text-[11px] text-[#667085]">{lang === 'am' ? 'ቀሪ ሂሳብ' : 'Balance'}</div>
-                        <div className="text-sm font-bold text-[#0F5132] tabular-nums">
-                          {formatEtb(row.balanceEtb, lang)}
-                        </div>
-                      </div>
-                      {row.balanceEtb > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPayWorkerId(row.worker.workerId);
-                            setPayAmount(String(row.balanceEtb));
-                          }}
-                          className="min-h-[36px] px-3 rounded-lg border border-[#E4E7EC] hover:bg-[#F6F7F8] text-xs font-medium text-[#101828] whitespace-nowrap"
-                        >
-                          {lang === 'am' ? 'ሙላ' : 'Fill'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {payments.some((p) => p.status === 'processing') && (
-              <section className="bg-white border border-[#E4E7EC] rounded-2xl divide-y divide-[#F2F4F7]">
-                <div className="px-5 py-3.5 text-sm font-semibold text-[#101828]">
-                  {t.processingPayments}
-                </div>
-                {payments
-                  .filter((p) => p.status === 'processing')
-                  .map((p) => (
-                    <div key={p.paymentId} className="p-4 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-[#101828]">{p.workerName}</div>
-                        <div className="text-xs text-[#667085] tabular-nums">
-                          {p.periodLabel} · {formatEtb(p.amountEtb, lang)}
-                        </div>
-                      </div>
-                      {isAdmin ? (
-                        <button
-                          type="button"
-                          disabled={busyId === p.paymentId}
-                          onClick={() => void markPaymentPaid(p.paymentId)}
-                          className="min-h-[38px] px-3.5 rounded-lg bg-[#0F5132] text-white text-xs font-semibold whitespace-nowrap"
-                        >
-                          {t.paymentStatuses.paid}
-                        </button>
-                      ) : (
-                        <span className="text-xs font-medium text-[#B45309] whitespace-nowrap">
-                          {t.approvalStatuses.pending}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-              </section>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* 6. Office Directives / Notices */}
+      {/* 5. Office Directives / Notices */}
       {section === 'notices' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form

@@ -55,11 +55,15 @@ interface AuthContextValue {
   kasMarketSettings: KasMarketSettings | null;
   authReady: boolean;
   isAdmin: boolean;
+  isManager: boolean;
+  isFinanceStaff: boolean;
   isOfficeStaff: boolean;
   isApproved: boolean;
   approvalState: ApprovalState;
   canAccessApp: boolean;
   accessState: AccessState;
+  canAccessManager: boolean;
+  canAccessFinance: boolean;
   canAccessOffice: boolean;
   connectionState: 'ok' | 'offline';
   signingIn: boolean;
@@ -78,6 +82,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [isOfficeStaffDoc, setIsOfficeStaffDoc] = useState(false);
   const [officeStaffLoaded, setOfficeStaffLoaded] = useState(false);
+  const [isManagerDoc, setIsManagerDoc] = useState(false);
+  const [managerLoaded, setManagerLoaded] = useState(false);
+  const [isFinanceDoc, setIsFinanceDoc] = useState(false);
+  const [financeLoaded, setFinanceLoaded] = useState(false);
   const [connectionState, setConnectionState] = useState<'ok' | 'offline'>('ok');
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -95,6 +103,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setKasMarketSettings(null);
         setIsOfficeStaffDoc(false);
         setOfficeStaffLoaded(false);
+        setIsManagerDoc(false);
+        setManagerLoaded(false);
+        setIsFinanceDoc(false);
+        setFinanceLoaded(false);
       }
     });
     return unsubscribe;
@@ -104,10 +116,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const emailVerified = user?.emailVerified ?? false;
   const userEmail = user?.email?.toLowerCase() ?? '';
   const isAdmin = Boolean(uid && emailVerified && userEmail === ADMIN_EMAIL);
+  const isManager = Boolean(uid && emailVerified && isManagerDoc);
+  const isFinanceStaff = Boolean(uid && emailVerified && isFinanceDoc);
   const isOfficeStaff = Boolean(uid && emailVerified && isOfficeStaffDoc);
-  const canAccessApp = Boolean(isAdmin || isOfficeStaff);
+  const canAccessApp = Boolean(isAdmin || isManager || isFinanceStaff || isOfficeStaff);
   const isApproved = canAccessApp;
-  const canAccessOffice = canAccessApp;
+  const canAccessManager = Boolean(isAdmin || isManager);
+  const canAccessFinance = Boolean(isAdmin || isFinanceStaff);
+  const canAccessOffice = Boolean(isAdmin || isOfficeStaff);
 
   // Verify officeStaff/{uid} authorization BEFORE granting access or flashing denied screen
   useEffect(() => {
@@ -141,14 +157,89 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [authReady, uid, emailVerified, isAdmin]);
 
+  // Verify managers/{uid} authorization BEFORE granting access or flashing denied screen
+  useEffect(() => {
+    if (!authReady || !uid || !emailVerified) {
+      setIsManagerDoc(false);
+      setManagerLoaded(true);
+      return;
+    }
+    if (isAdmin) {
+      setIsManagerDoc(false);
+      setManagerLoaded(true);
+      return;
+    }
+    setManagerLoaded(false);
+    const managerRef = doc(db, 'managers', uid);
+    const unsubscribe = onSnapshot(
+      managerRef,
+      (snapshot) => {
+        setIsManagerDoc(snapshot.exists());
+        setManagerLoaded(true);
+      },
+      (error) => {
+        setIsManagerDoc(false);
+        setManagerLoaded(true);
+        if (error instanceof Error && error.message.includes('Missing or insufficient')) {
+          return;
+        }
+        handleFirestoreError(error, OperationType.GET, `managers/${uid}`);
+      }
+    );
+    return unsubscribe;
+  }, [authReady, uid, emailVerified, isAdmin]);
+
+  // Verify financeStaff/{uid} authorization BEFORE granting access or flashing denied screen
+  useEffect(() => {
+    if (!authReady || !uid || !emailVerified) {
+      setIsFinanceDoc(false);
+      setFinanceLoaded(true);
+      return;
+    }
+    if (isAdmin) {
+      setIsFinanceDoc(false);
+      setFinanceLoaded(true);
+      return;
+    }
+    setFinanceLoaded(false);
+    const financeRef = doc(db, 'financeStaff', uid);
+    const unsubscribe = onSnapshot(
+      financeRef,
+      (snapshot) => {
+        setIsFinanceDoc(snapshot.exists());
+        setFinanceLoaded(true);
+      },
+      (error) => {
+        setIsFinanceDoc(false);
+        setFinanceLoaded(true);
+        if (error instanceof Error && error.message.includes('Missing or insufficient')) {
+          return;
+        }
+        handleFirestoreError(error, OperationType.GET, `financeStaff/${uid}`);
+      }
+    );
+    return unsubscribe;
+  }, [authReady, uid, emailVerified, isAdmin]);
+
   const accessState: AccessState = useMemo(() => {
     if (!authReady) return 'loading';
     if (!uid) return 'denied';
     if (isAdmin) return 'authorized';
     if (!emailVerified) return 'denied';
-    if (!officeStaffLoaded) return 'loading';
-    return isOfficeStaff ? 'authorized' : 'denied';
-  }, [authReady, uid, isAdmin, emailVerified, officeStaffLoaded, isOfficeStaff]);
+    if (!officeStaffLoaded || !managerLoaded || !financeLoaded) return 'loading';
+    return isManager || isFinanceStaff || isOfficeStaff ? 'authorized' : 'denied';
+  }, [
+    authReady,
+    uid,
+    isAdmin,
+    emailVerified,
+    officeStaffLoaded,
+    managerLoaded,
+    financeLoaded,
+    isManager,
+    isFinanceStaff,
+    isOfficeStaff,
+  ]);
 
   const approvalState: ApprovalState = useMemo(() => {
     if (accessState === 'loading') return 'loading';
@@ -270,11 +361,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       kasMarketSettings,
       authReady,
       isAdmin,
+      isManager,
+      isFinanceStaff,
       isOfficeStaff,
       isApproved,
       approvalState,
       canAccessApp,
       accessState,
+      canAccessManager,
+      canAccessFinance,
       canAccessOffice,
       connectionState,
       signingIn,
@@ -289,11 +384,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       kasMarketSettings,
       authReady,
       isAdmin,
+      isManager,
+      isFinanceStaff,
       isOfficeStaff,
       isApproved,
       approvalState,
       canAccessApp,
       accessState,
+      canAccessManager,
+      canAccessFinance,
       canAccessOffice,
       connectionState,
       signingIn,

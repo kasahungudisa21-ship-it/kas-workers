@@ -60,6 +60,9 @@ export const kasWorkersDb = getFirestore(kasApp, '${FIRESTORE_DATABASE_ID}');
 // - payments (payouts & processing approvals)
 // - officeNotices (bulletins & drafts)
 // - officeStaff (authorized Office coordinators)
+// - managers (authorized read-only Office Staff supervisors)
+// - financeStaff (exclusive Finance Office money/payout tracking)
+// - managerNotes (supervision directives to Office Staff)
 // - appSettings/kasMarket (parent app URL link)`;
 
   const embedSnippet = `<iframe
@@ -81,6 +84,14 @@ export const kasWorkersDb = getFirestore(kasApp, '${FIRESTORE_DATABASE_ID}');
     {
       label: lang === 'am' ? 'Admin — ሰራተኞች' : 'Admin — Field Workers Control',
       url: `${origin}/?tab=admin&section=workers`,
+    },
+    {
+      label: lang === 'am' ? 'የፋይናንስ ቢሮ (Finance)' : 'Finance Office Dashboard',
+      url: `${origin}/?tab=finance`,
+    },
+    {
+      label: lang === 'am' ? 'የማናጀር መቆጣጠሪያ (Manager)' : 'Manager Dashboard',
+      url: `${origin}/?tab=manager`,
     },
     {
       label: lang === 'am' ? 'የቢሮ ሰራተኞች መግቢያ' : 'Office Desk',

@@ -55,6 +55,154 @@
       },
       "required": ["staffId", "displayName", "email", "grantedBy", "createdAt"]
     },
+    "Manager": {
+      "title": "Manager",
+      "description": "Authorized manager granted access to the Manager Dashboard to supervise Office Staff.",
+      "type": "object",
+      "properties": {
+        "managerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["managerId", "displayName", "email", "grantedBy", "createdAt"]
+    },
+    "FinanceStaff": {
+      "title": "FinanceStaff",
+      "description": "Authorized Finance Office staff granted exclusive access to track and submit payments alongside Admin.",
+      "type": "object",
+      "properties": {
+        "financeId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["financeId", "displayName", "email", "grantedBy", "createdAt"]
+    },
+    "ManagerNote": {
+      "title": "ManagerNote",
+      "description": "Supervision directive or feedback sent by a Manager or Admin to Office Staff.",
+      "type": "object",
+      "properties": {
+        "noteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "department": {
+          "type": "string",
+          "enum": [
+            "all",
+            "house_rental",
+            "delivery",
+            "product_sales",
+            "apartment",
+            "condominium",
+            "land",
+            "car_sales",
+            "car_rental"
+          ]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "urgent"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "acknowledged", "resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "noteId",
+        "staffId",
+        "staffName",
+        "department",
+        "priority",
+        "title",
+        "message",
+        "authorId",
+        "authorName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "OfficeNotice": {
       "title": "OfficeNotice",
       "description": "Short operational directive posted by office staff to all workers or a specific department.",
@@ -534,7 +682,7 @@
     },
     "Payment": {
       "title": "Payment",
-      "description": "Payment disbursement recorded by Kas Market Admin for a worker.",
+      "description": "Payment disbursement tracked exclusively by Finance Office and Kas Market Admin.",
       "type": "object",
       "properties": {
         "paymentId": {
@@ -656,6 +804,18 @@
       "schema": { "$ref": "#/entities/OfficeStaff" },
       "description": "Office coordinators authorized by Admin to manage all 8 departments."
     },
+    "/managers/{managerId}": {
+      "schema": { "$ref": "#/entities/Manager" },
+      "description": "Managers authorized by Admin to supervise Office Staff."
+    },
+    "/financeStaff/{financeId}": {
+      "schema": { "$ref": "#/entities/FinanceStaff" },
+      "description": "Finance Office staff authorized by Admin to track money and payment disbursements."
+    },
+    "/managerNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/ManagerNote" },
+      "description": "Supervision directives and feedback sent by Managers or Admin to Office Staff."
+    },
     "/officeNotices/{noticeId}": {
       "schema": { "$ref": "#/entities/OfficeNotice" },
       "description": "Operational bulletins sent from office desk to field workers."
@@ -678,7 +838,7 @@
     },
     "/payments/{paymentId}": {
       "schema": { "$ref": "#/entities/Payment" },
-      "description": "Worker payout history managed exclusively by Kas Market Admin."
+      "description": "Worker payout history restricted strictly to Finance Office and Kas Market Admin."
     },
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/AppSettings" },

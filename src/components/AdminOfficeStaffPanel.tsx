@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
+  Banknote,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -23,7 +24,9 @@ import {
 import {
   FIELD_LIMITS,
   type AppLanguage,
+  type FinanceStaffRecord,
   type JobRecord,
+  type ManagerRecord,
   type OfficeNoticeRecord,
   type OfficeStaffRecord,
   type PaymentRecord,
@@ -34,6 +37,8 @@ interface AdminOfficeStaffPanelProps {
   t: Translations;
   lang: AppLanguage;
   officeStaffList: OfficeStaffRecord[];
+  managersList: ManagerRecord[];
+  financeStaffList: FinanceStaffRecord[];
   registrations: WorkerRegistrationRecord[];
   jobs: JobRecord[];
   payments: PaymentRecord[];
@@ -41,6 +46,10 @@ interface AdminOfficeStaffPanelProps {
   busyId: string | null;
   onGrantOfficeStaff: (uid: string, name: string, email: string) => Promise<boolean>;
   onRevokeOfficeStaff: (staff: OfficeStaffRecord) => Promise<void>;
+  onGrantManager: (uid: string, name: string, email: string) => Promise<boolean>;
+  onRevokeManager: (manager: ManagerRecord) => Promise<void>;
+  onGrantFinance: (uid: string, name: string, email: string) => Promise<boolean>;
+  onRevokeFinance: (finance: FinanceStaffRecord) => Promise<void>;
   onReviewRegistration: (
     reg: WorkerRegistrationRecord,
     nextStatus: 'approved' | 'rejected'
@@ -73,6 +82,8 @@ export function AdminOfficeStaffPanel({
   t,
   lang,
   officeStaffList,
+  managersList,
+  financeStaffList,
   registrations,
   jobs,
   payments,
@@ -80,6 +91,10 @@ export function AdminOfficeStaffPanel({
   busyId,
   onGrantOfficeStaff,
   onRevokeOfficeStaff,
+  onGrantManager,
+  onRevokeManager,
+  onGrantFinance,
+  onRevokeFinance,
   onReviewRegistration,
   onApproveJob,
   onMarkPaymentPaid,
@@ -91,6 +106,16 @@ export function AdminOfficeStaffPanel({
   const [staffEmail, setStaffEmail] = useState('');
   const [savingStaff, setSavingStaff] = useState(false);
   const [staffError, setStaffError] = useState<string | null>(null);
+  const [mgrUid, setMgrUid] = useState('');
+  const [mgrName, setMgrName] = useState('');
+  const [mgrEmail, setMgrEmail] = useState('');
+  const [savingMgr, setSavingMgr] = useState(false);
+  const [mgrError, setMgrError] = useState<string | null>(null);
+  const [finUid, setFinUid] = useState('');
+  const [finName, setFinName] = useState('');
+  const [finEmail, setFinEmail] = useState('');
+  const [savingFin, setSavingFin] = useState(false);
+  const [finError, setFinError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedStaffId, setExpandedStaffId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -197,6 +222,50 @@ export function AdminOfficeStaffPanel({
     }
   }
 
+  async function handleSubmitGrantManager(e: FormEvent) {
+    e.preventDefault();
+    const cleanUid = mgrUid.trim();
+    const cleanName = mgrName.trim();
+    const cleanEmail = mgrEmail.trim().toLowerCase();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) {
+      setMgrError(t.invalidUidMsg);
+      return;
+    }
+    if (!cleanName) return;
+
+    setSavingMgr(true);
+    setMgrError(null);
+    const ok = await onGrantManager(cleanUid, cleanName, cleanEmail);
+    setSavingMgr(false);
+    if (ok) {
+      setMgrUid('');
+      setMgrName('');
+      setMgrEmail('');
+    }
+  }
+
+  async function handleSubmitGrantFinance(e: FormEvent) {
+    e.preventDefault();
+    const cleanUid = finUid.trim();
+    const cleanName = finName.trim();
+    const cleanEmail = finEmail.trim().toLowerCase();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) {
+      setFinError(t.invalidUidMsg);
+      return;
+    }
+    if (!cleanName) return;
+
+    setSavingFin(true);
+    setFinError(null);
+    const ok = await onGrantFinance(cleanUid, cleanName, cleanEmail);
+    setSavingFin(false);
+    if (ok) {
+      setFinUid('');
+      setFinName('');
+      setFinEmail('');
+    }
+  }
+
   async function handleCopy(id: string) {
     try {
       await navigator.clipboard.writeText(id);
@@ -245,7 +314,247 @@ export function AdminOfficeStaffPanel({
         </div>
       </section>
 
-      {/* Grant Access Form */}
+      {/* Authorized Managers (Read-only Supervision + Directives) */}
+      <section className="bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden">
+        <form
+          onSubmit={(e) => void handleSubmitGrantManager(e)}
+          className="p-5 space-y-3.5 border-b border-[#E4E7EC]"
+        >
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#0F172A]" />
+                <h3 className="text-sm font-semibold text-[#101828]">{t.addManagerTitle}</h3>
+              </div>
+              <span className="text-xs font-semibold text-[#475467] tabular-nums">
+                {managersList.length}
+              </span>
+            </div>
+            <p className="text-xs text-[#667085] leading-relaxed">{t.addManagerDesc}</p>
+          </div>
+
+          {mgrError && (
+            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-[#B91C1C]">
+              {mgrError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              required
+              maxLength={128}
+              value={mgrUid}
+              onChange={(e) => {
+                setMgrUid(e.target.value);
+                setMgrError(null);
+              }}
+              placeholder={t.staffUidLabel}
+              className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] font-mono text-xs"
+            />
+            <input
+              type="text"
+              required
+              maxLength={FIELD_LIMITS.displayName}
+              value={mgrName}
+              onChange={(e) => setMgrName(e.target.value)}
+              placeholder={t.fullName}
+              className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
+            />
+            <input
+              type="email"
+              maxLength={FIELD_LIMITS.email}
+              value={mgrEmail}
+              onChange={(e) => setMgrEmail(e.target.value)}
+              placeholder={t.registerWorkerEmail}
+              className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
+            />
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingMgr || !mgrUid.trim() || !mgrName.trim()}
+              className="min-h-[42px] px-5 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>{savingMgr ? t.saving : t.grantManagerAccess}</span>
+            </button>
+          </div>
+        </form>
+
+        {managersList.length === 0 ? (
+          <div className="p-5 text-center text-xs text-[#667085]">{t.noManagersYet}</div>
+        ) : (
+          <div className="divide-y divide-[#F2F4F7]">
+            {managersList.map((mgr) => (
+              <div
+                key={mgr.managerId}
+                className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-[#0F172A] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                    {getInitials(mgr.displayName)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#101828] truncate">
+                      {mgr.displayName}
+                    </div>
+                    <div className="text-xs text-[#667085] truncate">
+                      {mgr.email || '-'} · {formatRelativeTime(mgr.createdAt, lang)}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#667085]">
+                      <span className="font-mono truncate max-w-[220px]">{mgr.managerId}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(mgr.managerId)}
+                        className="p-1 rounded hover:bg-[#F2F4F7] text-[#475467]"
+                        aria-label={t.copyId}
+                      >
+                        {copiedId === mgr.managerId ? (
+                          <Check className="w-3.5 h-3.5 text-[#0F5132]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyId === mgr.managerId}
+                  onClick={() => void onRevokeManager(mgr)}
+                  className="min-h-[38px] px-3 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-center"
+                >
+                  <UserMinus className="w-3.5 h-3.5" />
+                  <span>{t.revokeAccess}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Authorized Finance Office Staff (Exclusive Money & Payments Access) */}
+      <section className="bg-white border border-[#E4E7EC] rounded-2xl overflow-hidden">
+        <form
+          onSubmit={(e) => void handleSubmitGrantFinance(e)}
+          className="p-5 space-y-3.5 border-b border-[#E4E7EC]"
+        >
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Banknote className="w-4 h-4 text-[#064E3B]" />
+                <h3 className="text-sm font-semibold text-[#101828]">{t.addFinanceTitle}</h3>
+              </div>
+              <span className="text-xs font-semibold text-[#475467] tabular-nums">
+                {financeStaffList.length}
+              </span>
+            </div>
+            <p className="text-xs text-[#667085] leading-relaxed">{t.addFinanceDesc}</p>
+          </div>
+
+          {finError && (
+            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-[#B91C1C]">
+              {finError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              required
+              maxLength={128}
+              value={finUid}
+              onChange={(e) => {
+                setFinUid(e.target.value);
+                setFinError(null);
+              }}
+              placeholder={t.staffUidLabel}
+              className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] font-mono text-xs"
+            />
+            <input
+              type="text"
+              required
+              maxLength={FIELD_LIMITS.displayName}
+              value={finName}
+              onChange={(e) => setFinName(e.target.value)}
+              placeholder={t.fullName}
+              className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
+            />
+            <input
+              type="email"
+              maxLength={FIELD_LIMITS.email}
+              value={finEmail}
+              onChange={(e) => setFinEmail(e.target.value)}
+              placeholder={t.registerWorkerEmail}
+              className="min-h-[42px] px-3 rounded-xl border border-[#D0D5DD] text-sm"
+            />
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingFin || !finUid.trim() || !finName.trim()}
+              className="min-h-[42px] px-5 rounded-xl bg-[#064E3B] hover:bg-[#065F46] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Banknote className="w-4 h-4" />
+              <span>{savingFin ? t.saving : t.grantFinanceAccess}</span>
+            </button>
+          </div>
+        </form>
+
+        {financeStaffList.length === 0 ? (
+          <div className="p-5 text-center text-xs text-[#667085]">{t.noFinanceStaffYet}</div>
+        ) : (
+          <div className="divide-y divide-[#F2F4F7]">
+            {financeStaffList.map((fin) => (
+              <div
+                key={fin.financeId}
+                className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-[#064E3B] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                    {getInitials(fin.displayName)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#101828] truncate">
+                      {fin.displayName}
+                    </div>
+                    <div className="text-xs text-[#667085] truncate">
+                      {fin.email || '-'} · {formatRelativeTime(fin.createdAt, lang)}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#667085]">
+                      <span className="font-mono truncate max-w-[220px]">{fin.financeId}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(fin.financeId)}
+                        className="p-1 rounded hover:bg-[#F2F4F7] text-[#475467]"
+                        aria-label={t.copyId}
+                      >
+                        {copiedId === fin.financeId ? (
+                          <Check className="w-3.5 h-3.5 text-[#0F5132]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyId === fin.financeId}
+                  onClick={() => void onRevokeFinance(fin)}
+                  className="min-h-[38px] px-3 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-center"
+                >
+                  <UserMinus className="w-3.5 h-3.5" />
+                  <span>{t.revokeAccess}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Grant Office Staff Access Form */}
       <form
         onSubmit={(e) => void handleSubmitGrant(e)}
         className="bg-white border border-[#E4E7EC] rounded-2xl p-5 space-y-3.5"

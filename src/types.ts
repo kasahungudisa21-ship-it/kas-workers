@@ -198,6 +198,40 @@ export interface OfficeStaffRecord {
   createdAt: Timestamp | null;
 }
 
+export interface ManagerRecord {
+  managerId: string;
+  displayName: string;
+  email: string;
+  grantedBy: string;
+  createdAt: Timestamp | null;
+}
+
+export interface FinanceStaffRecord {
+  financeId: string;
+  displayName: string;
+  email: string;
+  grantedBy: string;
+  createdAt: Timestamp | null;
+}
+
+export type ManagerNotePriority = 'normal' | 'urgent';
+export type ManagerNoteStatus = 'open' | 'acknowledged' | 'resolved';
+
+export interface ManagerNoteRecord {
+  noteId: string;
+  staffId: string;
+  staffName: string;
+  department: 'all' | WorkDepartment;
+  priority: ManagerNotePriority;
+  title: string;
+  message: string;
+  authorId: string;
+  authorName: string;
+  status: ManagerNoteStatus;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
 export interface OfficeNoticeRecord {
   noticeId: string;
   department: 'all' | WorkDepartment;
@@ -219,4 +253,12 @@ export interface KasMarketSettings {
   updatedAt: Timestamp | null;
 }
 
-export type ActiveTab = 'status' | 'jobs' | 'log' | 'payments' | 'office' | 'admin';
+export type ActiveTab =
+  | 'status'
+  | 'jobs'
+  | 'log'
+  | 'payments'
+  | 'office'
+  | 'manager'
+  | 'finance'
+  | 'admin';
